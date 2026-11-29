@@ -10,10 +10,20 @@ func (s *Service) reusable(f File, v Version, p Principal, request UploadRequest
 	return f.Owner == p && !f.Disabled && !f.Deleting && !terminal(v) && v.TypeValidated && v.ObjectID != "" && (v.State == "awaiting_approval" || v.State == "approved" || v.State == "ready") && f.Purpose == request.Purpose && v.Size == request.Size && v.SHA256 == request.SHA256 && v.ContentType == request.ContentType && reflect.DeepEqual(v.Profile, profile) && (v.RetainUntil.After(s.now()) || activeReferences(v) > 0)
 }
 
+// ReuseCandidate holds file and version data from the same owner-filtered read.
+type ReuseCandidate struct {
+	File    File
+	Version Version
+}
+type reuseCandidateReader interface {
+	ReadReuseCandidates(Principal, UploadRequest) ([]ReuseCandidate, error)
+}
+
 // Probe candidates without holding the owner or file mutation lock. The winner
 // is checked again under its file lock when the new upload is committed.
 func (s *Service) chooseReuse(ctx context.Context, p Principal, key string, r UploadRequest, profile Profile) (Version, error) {
 	var candidates []Version
+	var files map[string]File
 	err := s.repo.Transaction(ctx, func(tx Transaction) error {
 		op := hash([]string{p.Issuer, p.Subject, "media.uploads.create", r.FileID, key})
 		_, err := tx.Replay(op, s.now())
@@ -23,6 +33,21 @@ func (s *Service) chooseReuse(ctx context.Context, p Principal, key string, r Up
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
+		if port, ok := tx.(reuseCandidateReader); ok {
+			rows, err := port.ReadReuseCandidates(p, r)
+			if err != nil {
+				return err
+			}
+			files = make(map[string]File, len(rows))
+			for _, row := range rows {
+				if row.File.ID != row.Version.FileID {
+					return ErrUnavailable
+				}
+				files[row.File.ID] = row.File
+				candidates = append(candidates, row.Version)
+			}
+			return nil
+		}
 		candidates, err = tx.ReuseCandidates(p, r)
 		return err
 	})
@@ -30,10 +55,12 @@ func (s *Service) chooseReuse(ctx context.Context, p Principal, key string, r Up
 		return Version{}, err
 	}
 	for _, v := range candidates {
-		var f File
-		err = s.repo.Transaction(ctx, func(tx Transaction) error { var err error; f, err = tx.File(v.FileID); return err })
-		if err != nil {
-			return Version{}, err
+		f, ok := files[v.FileID]
+		if !ok {
+			err = s.repo.Transaction(ctx, func(tx Transaction) error { var e error; f, e = tx.File(v.FileID); return e })
+			if err != nil {
+				return Version{}, err
+			}
 		}
 		if !s.reusable(f, v, p, r, profile) {
 			continue

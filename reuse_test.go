@@ -275,3 +275,22 @@ func TestSharedHandleCleanupRetentionPreservesHeldVersionAndOtherHandle(t *testi
 		t.Fatal("shared source removed")
 	}
 }
+
+func TestReuseSelectionReadsFilesWithCandidateVersions(t *testing.T) {
+	h := newFixture(t)
+	data := []byte("fixture content")
+	v := h.newUpload(t, "candidate", data)
+	h.db.SetMaxOpenConns(1)
+	q := request(data)
+	q.ReuseExisting = true
+	copy, err := h.s.CreateUpload(h.ctx, user, "new-copy", q)
+	must(t, err)
+	if !copy.Reused || copy.FileID == v.FileID {
+		t.Fatal("unexpected reuse selection")
+	}
+	var joined bool
+	must(t, h.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pg_prepared_statements WHERE statement LIKE 'SELECT f.data, v.data FROM media.versions v JOIN media.files f%' AND statement LIKE '%LIMIT 10')`).Scan(&joined))
+	if !joined {
+		t.Fatal("candidate lookup did not fetch the matched files")
+	}
+}
