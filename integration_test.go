@@ -1206,7 +1206,7 @@ func TestReusePlanStartsWithOwner(t *testing.T) {
 		return e
 	}))
 	var query string
-	must(t, h.db.QueryRow("SELECT statement FROM pg_prepared_statements WHERE statement LIKE 'SELECT v.data FROM media.versions v JOIN media.files f%' AND statement LIKE '%LIMIT 10'").Scan(&query))
+	must(t, h.db.QueryRow("SELECT statement FROM pg_prepared_statements WHERE statement LIKE 'SELECT f.data, v.data FROM media.versions v JOIN media.files f%' AND statement LIKE '%LIMIT 10'").Scan(&query))
 	rows, e := h.db.Query("EXPLAIN (ANALYZE,BUFFERS,COSTS OFF) "+query, owner, "documents", v.SHA256, v.Size, v.ContentType)
 	must(t, e)
 	defer rows.Close()
