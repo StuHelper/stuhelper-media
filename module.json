@@ -70,6 +70,7 @@
       "integration_test.go#TestUploadLeaseConcurrencyAndReviewDownloadBoundaries"
     ],
     "MEDIA-11": [
+      "reuse_test.go#TestReuseSelectionReadsFilesWithCandidateVersions",
       "reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences",
       "reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile",
       "integration_test.go#TestReusePlanStartsWithOwner"
