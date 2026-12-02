@@ -282,6 +282,7 @@ func (s *Service) ingestUpload(ctx context.Context, p Principal, v Version, src 
 				current.State = "verifying"
 				current.UploadedBytes = current.Size
 				current.ErrorCode = ErrUploadUnconfirmed.Error()
+				current.Revision++
 			}
 			v = current
 			return tx.SaveVersion(current)
