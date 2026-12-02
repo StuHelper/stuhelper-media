@@ -90,6 +90,7 @@
       "integration_test.go#TestResumableChunkUploadAndProfileCatalog",
       "http_test.go#TestHTTPResumableUploadAndProfileCatalog",
       "integration_test.go#TestRestartedUploadRevalidatesReplacementPrefix",
+      "upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle",
       "staging_test.go#TestStagingReservationAndFileLimit"
     ],
     "MEDIA-15": [
@@ -97,6 +98,7 @@
     ],
     "MEDIA-16": [
       "integration_test.go#TestOperationsBacklogBlockedRetryBoundedPruneAndReadiness",
+      "retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions",
       "http_test.go#TestHTTPOperationsRetryPruneAndTraceObservation"
     ],
     "MEDIA-17": [

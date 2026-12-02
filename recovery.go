@@ -42,37 +42,7 @@ func (s *Service) Sweep(ctx context.Context, n int, after string) (string, error
 			if e = s.authorize(ctx, s.cfg.Actor, "media.maintenance", access(f, v, nil)); e != nil {
 				return e
 			}
-			changed := false
-			activeUpload := v.State == "uploading" && v.UploadUntil.After(s.now())
-			if !terminal(v) && !activeUpload && activeReferences(v) == 0 && ((v.State == "created" || v.State == "uploading" || v.State == "verifying") && !v.ExpiresAt.After(s.now()) || !v.RetainUntil.After(s.now())) {
-				keep, err := s.retainSource(ctx, v)
-				if err != nil {
-					return err
-				}
-				if keep {
-					return nil
-				}
-				v.State = "expired"
-				v.UploadedBytes = 0
-				v.ErrorCode = ErrExpired.Error()
-				v.UploadUntil = time.Time{}
-				v.UploadGeneration++
-				if err := s.releaseBindings(ctx, tx, s.cfg.Actor, &v); err != nil {
-					return err
-				}
-				v.Revision++
-				changed = true
-			}
-			if changed {
-				s.staging.remove(v.ID)
-				if e = tx.SaveVersion(v); e != nil {
-					return e
-				}
-				if e = s.emit(ctx, tx, s.cfg.Actor, "media.upload.expired", v.ID, v.Revision, v.Profile.SchoolID, nil); e != nil {
-					return e
-				}
-			}
-			if v.CleanupComplete || v.State == "ready" || v.State == "created" {
+			if v.CleanupComplete || (v.State == "ready" || v.State == "created") && !s.expiryDue(v) {
 				return nil
 			}
 			return s.schedule(tx, v.ID, false)
@@ -86,6 +56,55 @@ func (s *Service) Sweep(ctx context.Context, n int, after string) (string, error
 	}
 	return "", nil
 }
+
+func (s *Service) expiryDue(v Version) bool {
+	now := s.now()
+	open := v.State == "created" || v.State == "uploading" || v.State == "verifying"
+	return !terminal(v) && !v.UploadUntil.After(now) && activeReferences(v) == 0 &&
+		(!v.RetainUntil.After(now) || open && !v.ExpiresAt.After(now))
+}
+
+// A retention lookup belongs to the version's recovery job so its failure
+// has durable retry state and cannot stop the scan from scheduling other files.
+func (s *Service) expireVersion(ctx context.Context, id string) (Version, error) {
+	var out Version
+	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+		_, v, err := s.load(tx, id)
+		if err != nil {
+			return err
+		}
+		out = v
+		if !s.expiryDue(v) {
+			return nil
+		}
+		keep, err := s.retainSource(ctx, v)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if keep {
+			return nil
+		}
+		v.State = "expired"
+		v.UploadedBytes = 0
+		v.ErrorCode = ErrExpired.Error()
+		v.UploadUntil = time.Time{}
+		v.UploadGeneration++
+		if err := s.releaseBindings(ctx, tx, s.cfg.Actor, &v); err != nil {
+			return err
+		}
+		v.Revision++
+		out = v
+		if err := tx.SaveVersion(v); err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, s.cfg.Actor, "media.upload.expired", v.ID, v.Revision, v.Profile.SchoolID, nil)
+	})
+	if err == nil && out.State == "expired" {
+		s.staging.remove(id)
+	}
+	return out, err
+}
+
 func (s *Service) RunOne(ctx context.Context, worker string) (ran bool, retErr error) {
 	started := s.now()
 	defer func() { s.observe(ctx, "media.jobs.run", started, retErr) }()
@@ -183,6 +202,13 @@ func errorCode(e error) string {
 	return ErrUnavailable.Error()
 }
 func (s *Service) advance(ctx context.Context, j Job, f File, v Version) (bool, error) {
+	if s.expiryDue(v) {
+		var err error
+		v, err = s.expireVersion(ctx, v.ID)
+		if err != nil || !terminal(v) {
+			return false, err
+		}
+	}
 	if terminal(v) {
 		var allowed bool
 		err := s.repo.Transaction(ctx, func(tx Transaction) error { var e error; allowed, e = tx.BeginVersionCleanup(v.ID); return e })
@@ -249,7 +275,7 @@ func (s *Service) advance(ctx context.Context, j Job, f File, v Version) (bool, 
 		return true, nil
 	}
 	if v.State == "uploading" || v.State == "verifying" {
-		e = s.updateObserved(ctx, v, "awaiting_approval")
+		_, e = s.updateObserved(ctx, v, "awaiting_approval")
 		return true, e
 	}
 	if !v.Approved {
@@ -267,27 +293,30 @@ func (s *Service) advance(ctx context.Context, j Job, f File, v Version) (bool, 
 	if !st.CanReference() {
 		return true, nil
 	}
-	return false, s.updateObserved(ctx, v, "ready")
+	_, e = s.updateObserved(ctx, v, "ready")
+	return false, e
 }
-func (s *Service) updateObserved(ctx context.Context, observed Version, state string) error {
-	return s.repo.Transaction(ctx, func(tx Transaction) error {
+func (s *Service) updateObserved(ctx context.Context, observed Version, state string) (Version, error) {
+	var out Version
+	err := s.repo.Transaction(ctx, func(tx Transaction) error {
 		f, v, e := s.load(tx, observed.ID)
 		if e != nil {
 			return e
 		}
-		if v.UploadGeneration != observed.UploadGeneration || v.UploadUntil.After(s.now()) {
-			return ErrConflict
-		}
 		if terminal(v) || f.Disabled || f.Deleting {
 			return nil
+		}
+		out = v
+		if v.State == state || state == "awaiting_approval" && v.Approved {
+			return nil
+		}
+		if v.UploadGeneration != observed.UploadGeneration || v.UploadUntil.After(s.now()) {
+			return ErrConflict
 		}
 		if state == "ready" && !v.Approved {
 			return ErrConflict
 		}
-		if state == "awaiting_approval" && (v.Approved || v.State != "uploading" && v.State != "verifying") {
-			return nil
-		}
-		if v.State == state {
+		if state == "awaiting_approval" && v.State != "uploading" && v.State != "verifying" {
 			return nil
 		}
 		v.State = state
@@ -297,12 +326,16 @@ func (s *Service) updateObserved(ctx context.Context, observed Version, state st
 		v.UploadGeneration++
 		s.extendPendingRetention(&v)
 		v.Revision++
-		s.staging.remove(v.ID)
 		if e = tx.SaveVersion(v); e != nil {
 			return e
 		}
+		out = v
 		return s.emit(ctx, tx, s.cfg.Actor, "media.version."+state, v.ID, v.Revision, v.Profile.SchoolID, nil)
 	})
+	if err == nil && out.State == state {
+		s.staging.remove(observed.ID)
+	}
+	return out, err
 }
 func (s *Service) cleanupDone(ctx context.Context, id string) error {
 	return s.repo.Transaction(ctx, func(tx Transaction) error {
