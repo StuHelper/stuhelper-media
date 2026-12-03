@@ -2,13 +2,103 @@ package media_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"testing"
 	"time"
 
 	media "github.com/StuHelper/stuhelper-media"
+	storage "github.com/StuHelper/stuhelper-storage"
 )
+
+type interruptedFinalChunkStore struct {
+	media.Store
+	failCreate, failIngest bool
+	readBeforeFailure      bool
+	ingests                int
+}
+
+func (s *interruptedFinalChunkStore) Create(ctx context.Context, p media.Principal, key string, req storage.CreateRequest) (storage.Status, error) {
+	if s.failCreate {
+		s.failCreate = false
+		return storage.Status{}, storage.ErrUnavailable
+	}
+	return s.Store.Create(ctx, p, key, req)
+}
+
+func (s *interruptedFinalChunkStore) Ingest(ctx context.Context, p media.Principal, id, key string, body io.Reader) (storage.Status, error) {
+	s.ingests++
+	if s.failIngest {
+		s.failIngest = false
+		if s.readBeforeFailure {
+			_, _ = io.Copy(io.Discard, body)
+		}
+		return storage.Status{}, storage.ErrUnavailable
+	}
+	return s.Store.Ingest(ctx, p, id, key, body)
+}
+
+func TestFinalChunkReplaysOnlyWhenStorageDidNotAcceptBytes(t *testing.T) {
+	for _, mode := range []string{"before_create", "before_read", "after_read"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newFixture(t)
+			must(t, h.s.Close(h.ctx))
+			cfg := h.cfg
+			cfg.StagingDirectory = t.TempDir()
+			stream := &interruptedFinalChunkStore{
+				Store: h.store, failIngest: mode != "before_create", readBeforeFailure: mode == "after_read",
+			}
+			s, err := media.New(h.repo, h.policy, stream, cfg)
+			must(t, err)
+			t.Cleanup(func() { _ = s.Close(h.ctx) })
+			body := bytes.Repeat([]byte("synthetic file"), 80)
+			created, err := s.CreateUpload(h.ctx, user, "start-upload", request(body))
+			must(t, err)
+			reserved := storage.ContentHandleID(system, "media:"+created.ID)
+			if mode == "before_create" {
+				// Existing reservations can outlive the local handle receipt.
+				// Recover the same caller-scoped reservation after a failed replay.
+				must(t, h.repo.Transaction(h.ctx, func(tx media.Transaction) error {
+					v, err := tx.Version(created.ID)
+					if err != nil {
+						return err
+					}
+					v.ObjectID = ""
+					return tx.SaveVersion(v)
+				}))
+				stream.failCreate = true
+			}
+			const finalOffset = 600
+			_, err = s.AppendUpload(h.ctx, user, created.UploadID, "first", 0, bytes.NewReader(body[:finalOffset]))
+			must(t, err)
+			final, err := s.AppendUpload(h.ctx, user, created.UploadID, "last", finalOffset, bytes.NewReader(body[finalOffset:]))
+			if !errors.Is(err, media.ErrUploadUnconfirmed) || final.State != "verifying" {
+				t.Fatalf("interruption lost final chunk receipt: state=%s err=%v", final.State, err)
+			}
+			original, attempts := final.ObjectID, stream.ingests
+			must(t, s.Close(h.ctx))
+			s, err = media.New(h.repo, h.policy, stream, cfg)
+			must(t, err)
+			retry, err := s.AppendUpload(h.ctx, user, created.UploadID, "last", finalOffset, bytes.NewReader(body[finalOffset:]))
+			if mode == "after_read" {
+				if !errors.Is(err, media.ErrUploadUnconfirmed) || retry.State != "verifying" || stream.ingests != attempts {
+					t.Fatalf("unconfirmed write was resent: state=%s attempts=%d err=%v", retry.State, stream.ingests, err)
+				}
+				return
+			}
+			if err != nil || retry.State != "awaiting_approval" || retry.UploadedBytes != int64(len(body)) ||
+				retry.ObjectID != reserved || original != "" && retry.ObjectID != original || stream.ingests != attempts+1 {
+				t.Fatalf("safe ingest was not resumed on the same handle: state=%s attempts=%d err=%v", retry.State, stream.ingests, err)
+			}
+			_, err = s.AppendUpload(h.ctx, user, created.UploadID, "last", finalOffset, bytes.NewReader(body[finalOffset:]))
+			must(t, err)
+			if stream.ingests != attempts+1 {
+				t.Fatalf("successful replay ingested again: attempts=%d", stream.ingests)
+			}
+		})
+	}
+}
 
 func TestFinalChunkReplayReconcilesOriginalStorageHandle(t *testing.T) {
 	for _, mode := range []string{"committed", "status_unavailable", "remote_result_unknown", "lease_expired_before_finalization"} {

@@ -85,6 +85,7 @@ func (s *Service) expireVersion(ctx context.Context, id string) (Version, error)
 			return nil
 		}
 		v.State = "expired"
+		v.ChunkIngestPending = false
 		v.UploadedBytes = 0
 		v.ErrorCode = ErrExpired.Error()
 		v.UploadUntil = time.Time{}
@@ -205,7 +206,7 @@ func (s *Service) advance(ctx context.Context, j Job, f File, v Version) (bool, 
 	if s.expiryDue(v) {
 		var err error
 		v, err = s.expireVersion(ctx, v.ID)
-		if err != nil || !terminal(v) {
+		if err != nil {
 			return false, err
 		}
 	}
@@ -321,6 +322,7 @@ func (s *Service) updateObserved(ctx context.Context, observed Version, state st
 		}
 		v.State = state
 		v.UploadedBytes = v.Size
+		v.ChunkIngestPending = false
 		v.ErrorCode = ""
 		v.UploadUntil = time.Time{}
 		v.UploadGeneration++

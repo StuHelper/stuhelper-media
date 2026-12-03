@@ -91,6 +91,7 @@
       "http_test.go#TestHTTPResumableUploadAndProfileCatalog",
       "integration_test.go#TestRestartedUploadRevalidatesReplacementPrefix",
       "upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle",
+      "upload_recovery_test.go#TestFinalChunkReplaysOnlyWhenStorageDidNotAcceptBytes",
       "staging_test.go#TestStagingReservationAndFileLimit"
     ],
     "MEDIA-15": [
@@ -106,7 +107,8 @@
       "http_test.go#TestHTTPStructuredErrorCodesLimitsAndRetryAfter"
     ],
     "MEDIA-18": [
-      "integration_test.go#TestRetainedSourceSurvivesReleaseAndRestoresWithFreshPublication"
+      "integration_test.go#TestRetainedSourceSurvivesReleaseAndRestoresWithFreshPublication",
+      "retention_sweep_test.go#TestRetainedExpiredApprovalStillAdvancesToPublication"
     ],
     "MEDIA-INTAKE-01": [
       "integration_test.go#TestAdmissionRejectsBeforeSessionAndSameRequestResumes"

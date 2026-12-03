@@ -9,6 +9,43 @@ import (
 	media "github.com/StuHelper/stuhelper-media"
 )
 
+func TestRetainedExpiredApprovalStillAdvancesToPublication(t *testing.T) {
+	h := newFixture(t)
+	v := h.newUpload(t, "approved-after-retention", []byte("synthetic approved material"))
+	ref, err := h.s.AttachPublication(h.ctx, user, v.ID, "publication", media.Binding{Module: "fixture", ResourceID: "proposal"})
+	must(t, err)
+	approved, err := h.s.Approve(h.ctx, user, v.ID, "approval")
+	must(t, err)
+	must(t, h.s.Close(h.ctx))
+	checked := 0
+	cfg := h.cfg
+	age := approved.RetainUntil.Sub(h.clock.Now()) + time.Second
+	cfg.Clock = func() time.Time { return h.clock.Now().Add(age) }
+	cfg.SourceRetention = func(_ context.Context, module, id string) (bool, error) {
+		if module != "fixture" || id != v.ID {
+			t.Fatalf("unexpected retention subject: %s/%s", module, id)
+		}
+		checked++
+		return true, nil
+	}
+	h.s, err = media.New(h.repo, h.policy, h.store, cfg)
+	must(t, err)
+	t.Cleanup(func() { _ = h.s.Close(h.ctx) })
+	for range 6 {
+		h.cycle(t)
+	}
+	got, err := h.s.GetVersion(h.ctx, user, v.ID)
+	must(t, err)
+	if checked == 0 || got.State != "ready" {
+		t.Fatalf("retained approval did not finish recovery: checked=%d state=%s", checked, got.State)
+	}
+	published, err := h.s.Publish(h.ctx, user, ref.ID, "publish")
+	must(t, err)
+	if published.State != "active" {
+		t.Fatalf("retained version could not be published: %s", published.State)
+	}
+}
+
 func TestRetentionFailureDoesNotDelayOtherExpiredVersions(t *testing.T) {
 	h := newFixture(t)
 	first, err := h.s.CreateUpload(h.ctx, user, "older-one", request([]byte("synthetic one")))
