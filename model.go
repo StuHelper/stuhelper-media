@@ -91,6 +91,7 @@ type Authorizer interface {
 type Store interface {
 	Create(context.Context, Principal, string, storage.CreateRequest) (storage.Status, error)
 	Status(context.Context, Principal, string) (storage.Status, error)
+	// Ingest validates the whole input against the immutable digest before a provider write.
 	Ingest(context.Context, Principal, string, string, io.Reader) (storage.Status, error)
 	Reference(context.Context, Principal, string, string, storage.Reference, bool) (storage.Status, error)
 	Delete(context.Context, Principal, string, string, int64) (storage.Status, error)
@@ -202,19 +203,20 @@ type Version struct {
 	ErrorCode       string    `json:"error_code"`
 	RejectionReason string    `json:"rejection_reason,omitempty"`
 	// Persistence uses Record so internal locations never enter public JSON.
-	ObjectID          string      `json:"-"`
-	HandleRetainLimit time.Time   `json:"-"`
-	ObjectIssued      bool        `json:"-"`
-	TypeValidated     bool        `json:"-"`
-	UploadKey         string      `json:"-"`
-	UploadGeneration  int64       `json:"-"`
-	UploadUntil       time.Time   `json:"-"`
-	ChunkKey          string      `json:"-"`
-	ChunkOffset       int64       `json:"-"`
-	ChunkSize         int64       `json:"-"`
-	ChunkSHA256       string      `json:"-"`
-	Profile           Profile     `json:"-"`
-	References        []Reference `json:"-"`
+	ObjectID           string      `json:"-"`
+	HandleRetainLimit  time.Time   `json:"-"`
+	ObjectIssued       bool        `json:"-"`
+	TypeValidated      bool        `json:"-"`
+	UploadKey          string      `json:"-"`
+	UploadGeneration   int64       `json:"-"`
+	UploadUntil        time.Time   `json:"-"`
+	ChunkKey           string      `json:"-"`
+	ChunkOffset        int64       `json:"-"`
+	ChunkSize          int64       `json:"-"`
+	ChunkSHA256        string      `json:"-"`
+	ChunkIngestPending bool        `json:"-"`
+	Profile            Profile     `json:"-"`
+	References         []Reference `json:"-"`
 }
 type Reference struct {
 	ID         string `json:"id"`

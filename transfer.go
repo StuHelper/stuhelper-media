@@ -6,11 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	storage "github.com/StuHelper/stuhelper-storage"
 	"io"
 	"net/http"
-
 	"time"
+
+	storage "github.com/StuHelper/stuhelper-storage"
 )
 
 func streamMatches(src io.Reader, size int64, wantSHA256 string) bool {
@@ -108,6 +108,9 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 		if v.Reused {
 			return ErrConflict
 		}
+		if v.hasFinalChunk() {
+			return ErrConflict
+		}
 		if v.UploadKey != "" && v.UploadKey != key {
 			return ErrConflict
 		}
@@ -130,6 +133,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 		v.ChunkOffset = 0
 		v.ChunkSize = 0
 		v.ChunkSHA256 = ""
+		v.ChunkIngestPending = false
 		v.UploadGeneration++
 		v.UploadKey = key
 		v.UploadUntil = s.now().Add(s.cfg.OperationTimeout + time.Second)
@@ -167,7 +171,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 			e = ErrConflict
 		}
 	} else if e == nil {
-		e = s.ingestUpload(ctx, p, v, src)
+		_, e = s.ingestUpload(ctx, p, v, src, nil)
 		if retry && (errors.Is(e, ErrIntegrity) || errors.Is(e, ErrType)) {
 			e = ErrConflict
 		}
@@ -244,7 +248,12 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 	return out, e
 }
 
-func (s *Service) ingestUpload(ctx context.Context, p Principal, v Version, src io.Reader) error {
+func (s *Service) holdsUploadLease(f File, current Version, generation int64) bool {
+	return !f.Disabled && !f.Deleting && current.UploadGeneration == generation &&
+		(current.State == "uploading" || current.State == "verifying") && current.UploadUntil.After(s.now())
+}
+
+func (s *Service) ingestUpload(ctx context.Context, p Principal, v Version, src io.Reader, finalChunk *uploadChunk) (notAccepted bool, e error) {
 	input := &uploadReader{LimitedReader: io.LimitedReader{R: src, N: v.Size + 1}}
 	prefix, e := io.ReadAll(io.LimitReader(input, 3072))
 	if input.N == 0 {
@@ -259,7 +268,7 @@ func (s *Service) ingestUpload(ctx context.Context, p Principal, v Version, src 
 			if err != nil {
 				return err
 			}
-			if terminal(current) || f.Disabled || f.Deleting || current.UploadGeneration != v.UploadGeneration || current.State != "uploading" || !current.UploadUntil.After(s.now()) {
+			if !s.holdsUploadLease(f, current, v.UploadGeneration) {
 				return ErrConflict
 			}
 			if err = s.authorize(ctx, p, "media.uploads.write", access(f, current, nil)); err != nil {
@@ -267,6 +276,16 @@ func (s *Service) ingestUpload(ctx context.Context, p Principal, v Version, src 
 			}
 			current.TypeValidated = true
 			s.markObjectIssued(&current)
+			if finalChunk != nil {
+				// Persist the receipt before issuing the storage write so a
+				// restart can reconcile the same exact final chunk.
+				finalChunk.record(&current)
+				current.State = "verifying"
+				current.UploadedBytes = current.Size
+				current.ErrorCode = ErrUploadUnconfirmed.Error()
+				current.ChunkIngestPending = true
+				current.Revision++
+			}
 			v = current
 			return tx.SaveVersion(current)
 		})
@@ -281,21 +300,134 @@ func (s *Service) ingestUpload(ctx context.Context, p Principal, v Version, src 
 			if e != nil {
 				return e
 			}
-			if terminal(current) || f.Disabled || f.Deleting || current.UploadGeneration != v.UploadGeneration || current.State != "uploading" || !current.UploadUntil.After(s.now()) {
+			if !s.holdsUploadLease(f, current, v.UploadGeneration) {
 				return ErrConflict
 			}
-			return s.authorize(ctx, p, "media.uploads.write", access(f, current, nil))
+			if e := s.authorize(ctx, p, "media.uploads.write", access(f, current, nil)); e != nil {
+				return e
+			}
+			if finalChunk != nil {
+				// A crash after this point requires Storage reconciliation unless
+				// the completed call proves it never consumed the full input.
+				current.ChunkIngestPending = false
+				return tx.SaveVersion(current)
+			}
+			return nil
 		})
 	}
 	if e == nil {
-		_, err := s.store.Ingest(ctx, s.cfg.Actor, object, "media-ingest:"+v.ID, io.MultiReader(bytes.NewReader(prefix), input))
+		body := &io.LimitedReader{R: io.MultiReader(bytes.NewReader(prefix), input), N: v.Size + 1}
+		_, err := s.store.Ingest(ctx, s.cfg.Actor, object, "media-ingest:"+v.ID, body)
+		notAccepted = err != nil && !errors.Is(err, storage.ErrUnknown) && body.N > 1
 		e = storeError(err)
 	}
 	var limit *http.MaxBytesError
 	if input.N == 0 || errors.As(input.err, &limit) {
 		e = ErrTooLarge
 	}
-	return e
+	return notAccepted, e
+}
+
+type uploadChunk struct {
+	key, sha256  string
+	offset, size int64
+}
+
+func (c uploadChunk) record(v *Version) {
+	v.ChunkKey = c.key
+	v.ChunkOffset = c.offset
+	v.ChunkSize = c.size
+	v.ChunkSHA256 = c.sha256
+}
+
+func (v Version) hasFinalChunk() bool {
+	return v.ChunkKey != "" && v.UploadedBytes == v.Size && v.ChunkOffset+v.ChunkSize == v.Size
+}
+
+func (s *Service) replayChunk(ctx context.Context, p Principal, v Version, offset int64, src io.Reader) (Version, error) {
+	if v.ChunkOffset != offset {
+		return Version{}, ErrConflict
+	}
+	hasher := sha256.New()
+	n, err := io.Copy(hasher, io.LimitReader(src, v.ChunkSize+1))
+	if err != nil {
+		var maxBytes *http.MaxBytesError
+		if errors.As(err, &maxBytes) {
+			return Version{}, err
+		}
+		return Version{}, ErrUnavailable
+	}
+	if n != v.ChunkSize || hex.EncodeToString(hasher.Sum(nil)) != v.ChunkSHA256 {
+		return Version{}, ErrConflict
+	}
+	if v.State != "verifying" {
+		return s.normalizeVersionProgress(v), nil
+	}
+	if v.UploadUntil.After(s.now()) {
+		return v, ErrUploadUnconfirmed
+	}
+	if !v.ExpiresAt.After(s.now()) {
+		return v, ErrExpired
+	}
+	object, err := s.ensureObject(ctx, v)
+	if err != nil {
+		return v, ErrUploadUnconfirmed
+	}
+	status, err := s.store.Status(ctx, s.cfg.Actor, object)
+	if err != nil {
+		return v, ErrUploadUnconfirmed
+	}
+	if status.Healthy < 1 {
+		if v.ChunkIngestPending && status.State != "deleted" && status.State != "deleting" {
+			return s.retryFinalChunk(ctx, p, v)
+		}
+		return v, ErrUploadUnconfirmed
+	}
+	current, err := s.updateObserved(ctx, v, "awaiting_approval")
+	if err == nil && current.State != "awaiting_approval" && !current.Approved {
+		err = ErrConflict
+	}
+	return current, err
+}
+
+func (s *Service) retryFinalChunk(ctx context.Context, p Principal, observed Version) (Version, error) {
+	v := observed
+	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+		f, current, err := s.load(tx, v.ID)
+		if err != nil {
+			return err
+		}
+		if f.Owner != p {
+			return ErrDenied
+		}
+		if err := s.authorize(ctx, p, "media.uploads.write", access(f, current, nil)); err != nil {
+			return err
+		}
+		v = current
+		if f.Disabled || f.Deleting || terminal(v) {
+			return ErrConflict
+		}
+		if !v.ExpiresAt.After(s.now()) {
+			return ErrExpired
+		}
+		if v.State != "verifying" || !v.ChunkIngestPending || v.UploadGeneration != observed.UploadGeneration || v.UploadUntil.After(s.now()) {
+			return ErrUploadUnconfirmed
+		}
+		v.UploadGeneration++
+		v.UploadUntil = s.now().Add(s.cfg.OperationTimeout + time.Second)
+		return tx.SaveVersion(v)
+	})
+	if err != nil {
+		return v, err
+	}
+	chunk := uploadChunk{key: v.ChunkKey, offset: v.ChunkOffset, size: v.ChunkSize, sha256: v.ChunkSHA256}
+	var notAccepted bool
+	body, err := s.staging.openVerified(ctx, v.ID, v.Size, v.SHA256)
+	if err == nil {
+		defer body.Close()
+		notAccepted, err = s.ingestUpload(ctx, p, v, body, &chunk)
+	}
+	return s.finishAppend(ctx, p, v, chunk, true, notAccepted, err)
 }
 
 func (s *Service) AppendUpload(ctx context.Context, p Principal, id, key string, offset int64, src io.Reader) (Version, error) {
@@ -330,11 +462,11 @@ func (s *Service) AppendUpload(ctx context.Context, p Principal, id, key string,
 			return ErrConflict
 		}
 		physical := s.staging.size(v.ID)
-		if v.ChunkKey != "" && v.ChunkKey == key && (v.Approved || v.State == "awaiting_approval" || physical >= v.ChunkOffset+v.ChunkSize) {
+		if v.ChunkKey == key && (v.hasFinalChunk() || physical >= v.ChunkOffset+v.ChunkSize) {
 			replayCandidate = true
 			return nil
 		}
-		if v.State == "awaiting_approval" || v.Approved {
+		if v.State == "verifying" || v.State == "awaiting_approval" || v.Approved {
 			return ErrConflict
 		}
 		if !v.ExpiresAt.After(s.now()) {
@@ -368,25 +500,11 @@ func (s *Service) AppendUpload(ctx context.Context, p Principal, id, key string,
 		return Version{}, e
 	}
 	if replayCandidate {
-		if v.ChunkOffset != offset {
-			return Version{}, ErrConflict
-		}
-		hasher := sha256.New()
-		n, readErr := io.Copy(hasher, io.LimitReader(src, v.Size-offset+1))
-		if readErr != nil {
-			var maxBytes *http.MaxBytesError
-			if errors.As(readErr, &maxBytes) {
-				return Version{}, readErr
-			}
-			return Version{}, ErrUnavailable
-		}
-		if n != v.ChunkSize || hex.EncodeToString(hasher.Sum(nil)) != v.ChunkSHA256 {
-			return Version{}, ErrConflict
-		}
-		return s.normalizeVersionProgress(v), nil
+		return s.replayChunk(ctx, p, v, offset, src)
 	}
 
 	newOffset, chunkSize, chunkSHA, prefix, e := s.staging.appendChunk(ctx, v.ID, offset, v.Size, src)
+	chunk := uploadChunk{key: key, offset: offset, size: chunkSize, sha256: chunkSHA}
 	typeValidated := offset > 0 && v.TypeValidated
 	if e == nil && !typeValidated && (newOffset >= 512 || newOffset == v.Size) {
 		typeValidated = matchesContentType(prefix, v.ContentType)
@@ -395,119 +513,74 @@ func (s *Service) AppendUpload(ctx context.Context, p Principal, id, key string,
 		}
 	}
 
-	if e == nil && newOffset < v.Size {
-		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		var out Version
-		saveErr := s.repo.Transaction(finish, func(tx Transaction) error {
-			_, current, err := s.load(tx, v.ID)
-			if err != nil {
-				return err
-			}
-			out = current
-			if current.UploadGeneration != v.UploadGeneration || current.State != "uploading" || !current.UploadUntil.After(s.now()) {
-				return ErrConflict
-			}
-			current.State = "uploading"
-			current.UploadedBytes = newOffset
-			current.TypeValidated = typeValidated
-			current.UploadUntil = time.Time{}
-			current.ErrorCode = ""
-			current.ChunkKey = key
-			current.ChunkOffset = offset
-			current.ChunkSize = chunkSize
-			current.ChunkSHA256 = chunkSHA
-			current.Revision++
-			out = current
-			return tx.SaveVersion(current)
-		})
-		if saveErr != nil {
-			return out, saveErr
-		}
-		return out, nil
-	}
-
-	completedBytes := e == nil && newOffset == v.Size
-	if completedBytes {
+	var notAccepted bool
+	if e == nil && newOffset == v.Size {
 		verifiedFile, verifyErr := s.staging.openVerified(ctx, v.ID, v.Size, v.SHA256)
 		if verifyErr != nil {
 			e = verifyErr
 		} else {
 			defer verifiedFile.Close()
-			e = s.ingestUpload(ctx, p, v, verifiedFile)
+			notAccepted, e = s.ingestUpload(ctx, p, v, verifiedFile, &chunk)
 		}
 	}
 
+	return s.finishAppend(ctx, p, v, chunk, typeValidated, notAccepted, e)
+}
+
+func (s *Service) finishAppend(ctx context.Context, p Principal, v Version, chunk uploadChunk, typeValidated, notAccepted bool, e error) (Version, error) {
+	newOffset := chunk.offset + chunk.size
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	var out Version
 	save := s.repo.Transaction(finish, func(tx Transaction) error {
-		_, current, err := s.load(tx, v.ID)
+		f, current, err := s.load(tx, v.ID)
 		if err != nil {
 			return err
 		}
 		out = current
-		if current.UploadGeneration != v.UploadGeneration || current.State != "uploading" || !current.UploadUntil.After(s.now()) {
+		if !s.holdsUploadLease(f, current, v.UploadGeneration) {
 			return ErrConflict
 		}
 		current.UploadUntil = time.Time{}
 		current.Revision++
+		if current.State == "verifying" && notAccepted {
+			current.ChunkIngestPending = true
+		}
 		switch {
-		case e == nil:
+		case e == nil && newOffset == current.Size:
 			current.State = "awaiting_approval"
+			current.ChunkIngestPending = false
 			s.extendPendingRetention(&current)
-			current.UploadedBytes = current.Size
 			current.ErrorCode = ""
-			current.ChunkKey = key
-			current.ChunkOffset = offset
-			current.ChunkSize = chunkSize
-			current.ChunkSHA256 = chunkSHA
-			out = current
-			if err = tx.SaveVersion(current); err != nil {
-				return err
-			}
-			if err = s.schedule(tx, v.ID, true); err != nil {
-				return err
-			}
-			return s.emit(finish, tx, p, "media.upload.checked", v.ID, current.Revision, v.Profile.SchoolID, nil)
+		case e == nil:
+			current.UploadedBytes = newOffset
+			current.TypeValidated = typeValidated
+			current.ErrorCode = ""
+			chunk.record(&current)
 		case errors.Is(e, ErrIntegrity) || errors.Is(e, ErrType):
 			current.State = "rejected"
+			current.ChunkIngestPending = false
 			current.UploadedBytes = 0
 			current.ErrorCode = e.Error()
-			out = current
-			if err = tx.SaveVersion(current); err != nil {
-				return err
-			}
-			if err = s.schedule(tx, v.ID, true); err != nil {
-				return err
-			}
-			return s.emit(finish, tx, p, "media.upload.checked", v.ID, current.Revision, v.Profile.SchoolID, nil)
-		case completedBytes && current.ObjectIssued:
-			current.State = "verifying"
-			current.UploadedBytes = current.Size
-			current.ErrorCode = ErrUploadUnconfirmed.Error()
-			out = current
-			if err = tx.SaveVersion(current); err != nil {
-				return err
-			}
-			if err = s.schedule(tx, v.ID, true); err != nil {
-				return err
-			}
-			return s.emit(finish, tx, p, "media.upload.checked", v.ID, current.Revision, v.Profile.SchoolID, nil)
-		default:
-			current.State = "uploading"
-			current.UploadedBytes = offset
-			out = current
-			return tx.SaveVersion(current)
+		case current.State == "uploading":
+			current.UploadedBytes = chunk.offset
 		}
+		out = current
+		if err = tx.SaveVersion(current); err != nil || current.State == "uploading" {
+			return err
+		}
+		if err = s.schedule(tx, v.ID, true); err != nil {
+			return err
+		}
+		return s.emit(finish, tx, p, "media.upload.checked", v.ID, current.Revision, v.Profile.SchoolID, nil)
 	})
 	if save != nil {
 		return out, save
 	}
-	if out.State != "uploading" {
+	if out.State != "uploading" && !out.ChunkIngestPending {
 		s.staging.remove(v.ID)
 	}
-	if e == ErrUnavailable && out.ErrorCode == ErrUploadUnconfirmed.Error() {
+	if errors.Is(e, ErrUnavailable) && out.State == "verifying" {
 		return out, ErrUploadUnconfirmed
 	}
 	return out, e
