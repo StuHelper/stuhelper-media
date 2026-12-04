@@ -1666,6 +1666,57 @@
         }
       }
     },
+    "/api/v1/media/review/profile-avatars": {
+      "get": {
+        "operationId": "ListPendingProfileAvatarReviews",
+        "description": "Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "description": "Continuation cursor returned by this operation. Omit on the first page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized pending avatar page. An authorized empty queue returns an empty items array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingProfileAvatarReviewPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
     "/api/v1/media/archives/manifest": {
       "post": {
         "operationId": "ArchiveManifest",
@@ -3367,6 +3418,52 @@
               "file_too_large",
               "storage_restricted_encryption_unavailable"
             ]
+          }
+        }
+      },
+      "PendingProfileAvatarReview": {
+        "type": "object",
+        "required": [
+          "id",
+          "content_type",
+          "size",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Media version identifier used by review-content and the existing decision operations."
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the logical file was created, in UTC."
+          }
+        }
+      },
+      "PendingProfileAvatarReviewPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingProfileAvatarReview"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Continuation cursor. Omitted when there is no next page."
           }
         }
       }
