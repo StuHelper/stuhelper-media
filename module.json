@@ -113,6 +113,9 @@
     "MEDIA-INTAKE-01": [
       "integration_test.go#TestAdmissionRejectsBeforeSessionAndSameRequestResumes"
     ],
+    "MEDIA-INTAKE-02": [
+      "upload_policy_test.go#TestCurrentUploadPolicyBoundsFreshRequestsAndKeepsPendingUploads"
+    ],
     "RET-13": [
       "reuse_test.go#TestSharedHandleCleanupRetentionPreservesHeldVersionAndOtherHandle"
     ],

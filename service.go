@@ -301,30 +301,9 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 	if !validFilename(r.Filename) {
 		return out, ErrFilenameInvalid
 	}
-	if !slices.Contains(profile.AllowedTypes, r.ContentType) {
-		return out, ErrTypeNotAllowed
-	}
-	if r.Size > profile.MaxSize {
-		return out, withLimit(ErrUploadTooLarge, profile.MaxSize)
-	}
-	var candidate Version
-	created := false
-	recoveredReservation := false
-	if r.ReuseExisting && profile.Quarantine.Class != "restricted" && profile.Published.Class != "restricted" {
-		if !validKey(key) || !p.Valid() {
-			return out, ErrInput
-		}
-		if err := s.authorize(ctx, p, "media.uploads.create", Access{FileID: r.FileID, Purpose: r.Purpose, Owner: p, Protection: profile.Quarantine}); err != nil {
-			return out, err
-		}
-		var err error
-		candidate, err = s.chooseReuse(ctx, p, key, r, profile)
-		if err != nil {
-			return out, err
-		}
-	}
-	// This small receipt survives a lost cross-module response. It expires on
-	// the same schedule as an upload-create replay, so the key can later be reused.
+	// Validate the current policy when reserving an ID for a new request. A
+	// replay can recover unfinished storage work using the original request.
+	// The reservation and upload receipts expire on the same schedule.
 	var versionID string
 	e = s.mutation(ctx, p, "media.uploads.reservation", r.FileID, key, r, func(tx Transaction) error {
 		if r.FileID != "" {
@@ -337,11 +316,25 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 			}
 		}
 		return s.authorize(ctx, p, "media.uploads.create", Access{FileID: r.FileID, Purpose: r.Purpose, Owner: p, Protection: profile.Quarantine})
-	}, func(Transaction) (any, error) { return newID(), nil }, &versionID)
+	}, func(Transaction) (any, error) {
+		if err := s.validateUploadLimits(ctx, r, profile); err != nil {
+			return nil, err
+		}
+		return newID(), nil
+	}, &versionID)
 	if e != nil {
 		return out, e
 	}
+	var candidate Version
+	if r.ReuseExisting && profile.Quarantine.Class != "restricted" && profile.Published.Class != "restricted" {
+		candidate, e = s.chooseReuse(ctx, p, key, r, profile)
+		if e != nil {
+			return out, e
+		}
+	}
 	var f File
+	created := false
+	recoveredReservation := false
 	e = s.mutation(ctx, p, "media.uploads.create", r.FileID, key, r, func(tx Transaction) error {
 		if e := tx.Lock("owner:" + hash(p)); e != nil {
 			return e
@@ -507,11 +500,15 @@ func (s *Service) ListProfiles(ctx context.Context, p Principal) (ProfileCatalog
 		if e != nil {
 			return ProfileCatalog{}, e
 		}
+		limits, err := s.effectiveUploadLimits(ctx, name, prof)
+		if err != nil {
+			return ProfileCatalog{}, err
+		}
 		out.Profiles = append(out.Profiles, ProfileSummary{
 			Purpose:      name,
 			Module:       prof.Module,
-			AllowedTypes: slices.Clone(prof.AllowedTypes),
-			MaxSize:      prof.MaxSize,
+			AllowedTypes: limits.AllowedTypes,
+			MaxSize:      limits.MaxSize,
 		})
 	}
 	return out, nil
@@ -524,10 +521,19 @@ func (s *Service) UploadIntake(ctx context.Context, p Principal, purpose string,
 	if !ok || size < 1 {
 		return UploadIntake{}, ErrInput
 	}
+	ctx, done, err := s.operation(ctx)
+	if err != nil {
+		return UploadIntake{}, err
+	}
+	defer done()
 	if err := s.authorize(ctx, p, "media.uploads.create", Access{Purpose: purpose, Owner: p, Protection: profile.Quarantine}); err != nil {
 		return UploadIntake{}, err
 	}
-	if size > profile.MaxSize {
+	limits, err := s.effectiveUploadLimits(ctx, purpose, profile)
+	if err != nil {
+		return UploadIntake{}, err
+	}
+	if size > limits.MaxSize {
 		return UploadIntake{Mode: "paused", Reason: "file_too_large"}, nil
 	}
 	planner, ok := s.store.(interface {
