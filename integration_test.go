@@ -72,11 +72,12 @@ func (storagePolicy) Authorize(_ context.Context, p storage.Principal, action, i
 }
 
 type provider struct {
-	clock  *clock
-	mu     sync.Mutex
-	files  map[string][]byte
-	writes map[string]int
-	hook   func()
+	clock            *clock
+	mu               sync.Mutex
+	files            map[string][]byte
+	writes           map[string]int
+	hook             func()
+	loseWriteReceipt bool
 }
 
 func (p *provider) Verify(_ context.Context, i storage.Instance) (storage.InstanceEvidence, error) {
@@ -106,7 +107,12 @@ func (p *provider) Write(_ context.Context, i storage.Instance, intent string, s
 	p.mu.Lock()
 	p.files[i.ID+":"+intent] = b
 	p.writes[i.ID]++
+	lost := p.loseWriteReceipt
+	p.loseWriteReceipt = false
 	p.mu.Unlock()
+	if lost {
+		return loc, storage.ErrUnknown
+	}
 	return loc, nil
 }
 func (p *provider) Read(_ context.Context, i storage.Instance, l storage.Locator, w io.Writer) (int64, error) {

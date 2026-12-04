@@ -473,7 +473,7 @@ func (s *Service) normalizeVersionProgress(v Version) Version {
 		v.UploadedBytes = v.Size
 	case terminal(v):
 		v.UploadedBytes = 0
-	case v.UploadedBytes > 0:
+	case v.UploadedBytes > 0 && !v.hasFinalChunk():
 		v.UploadedBytes = min(v.UploadedBytes, s.staging.size(v.ID))
 	}
 	return v

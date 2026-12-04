@@ -35,23 +35,30 @@ type versionRecord struct {
 	ReuseSource string `json:"reuse_source,omitempty"`
 	ReuseObject string `json:"reuse_object,omitempty"`
 	media.Version
-	ObjectID          string            `json:"object_id"`
-	HandleRetainLimit time.Time         `json:"handle_retain_limit,omitzero"`
-	ObjectIssued      bool              `json:"object_issued"`
-	TypeValidated     bool              `json:"type_validated"`
-	UploadKey         string            `json:"upload_key,omitempty"`
-	UploadGeneration  int64             `json:"upload_generation"`
-	UploadUntil       time.Time         `json:"upload_until"`
-	ChunkKey          string            `json:"chunk_key,omitempty"`
-	ChunkOffset       int64             `json:"chunk_offset,omitempty"`
-	ChunkSize         int64             `json:"chunk_size,omitempty"`
-	ChunkSHA256       string            `json:"chunk_sha256,omitempty"`
-	Profile           media.Profile     `json:"profile"`
-	References        []media.Reference `json:"references"`
+	ObjectID           string            `json:"object_id"`
+	HandleRetainLimit  time.Time         `json:"handle_retain_limit,omitzero"`
+	ObjectIssued       bool              `json:"object_issued"`
+	TypeValidated      bool              `json:"type_validated"`
+	UploadKey          string            `json:"upload_key,omitempty"`
+	UploadGeneration   int64             `json:"upload_generation"`
+	UploadUntil        time.Time         `json:"upload_until"`
+	ChunkKey           string            `json:"chunk_key,omitempty"`
+	ChunkOffset        int64             `json:"chunk_offset,omitempty"`
+	ChunkSize          int64             `json:"chunk_size,omitempty"`
+	ChunkSHA256        string            `json:"chunk_sha256,omitempty"`
+	ChunkIngestPending bool              `json:"chunk_ingest_pending,omitempty"`
+	Profile            media.Profile     `json:"profile"`
+	References         []media.Reference `json:"references"`
 }
 
 func record(v media.Version) versionRecord {
-	return versionRecord{v.Prepared, v.Shared, v.ReuseSource, v.ReuseObject, v, v.ObjectID, v.HandleRetainLimit, v.ObjectIssued, v.TypeValidated, v.UploadKey, v.UploadGeneration, v.UploadUntil, v.ChunkKey, v.ChunkOffset, v.ChunkSize, v.ChunkSHA256, v.Profile, v.References}
+	return versionRecord{
+		Version: v, Prepared: v.Prepared, Shared: v.Shared, ReuseSource: v.ReuseSource, ReuseObject: v.ReuseObject,
+		ObjectID: v.ObjectID, HandleRetainLimit: v.HandleRetainLimit, ObjectIssued: v.ObjectIssued, TypeValidated: v.TypeValidated,
+		UploadKey: v.UploadKey, UploadGeneration: v.UploadGeneration, UploadUntil: v.UploadUntil,
+		ChunkKey: v.ChunkKey, ChunkOffset: v.ChunkOffset, ChunkSize: v.ChunkSize, ChunkSHA256: v.ChunkSHA256,
+		ChunkIngestPending: v.ChunkIngestPending, Profile: v.Profile, References: v.References,
+	}
 }
 func (r versionRecord) value() media.Version {
 	v := r.Version
@@ -70,6 +77,7 @@ func (r versionRecord) value() media.Version {
 	v.ChunkOffset = r.ChunkOffset
 	v.ChunkSize = r.ChunkSize
 	v.ChunkSHA256 = r.ChunkSHA256
+	v.ChunkIngestPending = r.ChunkIngestPending
 	v.Profile = r.Profile
 	v.References = r.References
 	return v
