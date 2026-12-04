@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper Media API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Authenticated logical files and immutable versions. Server-owned purpose profiles select quarantine and publication protection. Upload, approval, business reference publication and storage readiness are separate gates. No provider locator or credential is exposed."
   },
   "security": [
@@ -1132,9 +1132,27 @@
             "$ref": "#/components/responses/RetryableFailure"
           },
           "429": {
-            "$ref": "#/components/responses/SanitizedFailure"
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.meta",
+        "x-stuhelper-guard-admission": "session"
       },
       "delete": {
         "operationId": "ReleaseReference",
@@ -1362,8 +1380,22 @@
           },
           "503": {
             "description": "HEAD failure; HTTP status only."
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
       },
       "get": {
         "operationId": "DownloadReference",
@@ -1526,9 +1558,27 @@
             "$ref": "#/components/responses/RetryableFailure"
           },
           "429": {
-            "$ref": "#/components/responses/SanitizedFailure"
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
       }
     },
     "/api/v1/media/files": {
@@ -1666,9 +1716,27 @@
             "$ref": "#/components/responses/RetryableFailure"
           },
           "429": {
-            "$ref": "#/components/responses/SanitizedFailure"
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.meta",
+        "x-stuhelper-guard-admission": "session"
       }
     },
     "/api/v1/media/archives/content": {
@@ -1724,9 +1792,27 @@
             "$ref": "#/components/responses/RetryableFailure"
           },
           "429": {
-            "$ref": "#/components/responses/SanitizedFailure"
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
       }
     },
     "/api/v1/media/versions/{id}/review-content": {
@@ -1780,9 +1866,30 @@
           },
           "503": {
             "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
-        "description": "Requires current media.versions.review authorization before the first byte. Returns verified content as an attachment."
+        "description": "Requires current media.versions.review authorization before the first byte. Returns verified content as an attachment.",
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
       }
     },
     "/api/v1/media/operations": {
@@ -3058,7 +3165,8 @@
           "media_storage_replica_shortage",
           "media_storage_replica_space",
           "media_upload_result_unconfirmed",
-          "media_storage_restricted_encryption_unavailable"
+          "media_storage_restricted_encryption_unavailable",
+          "media_download_limited"
         ]
       },
       "JobTotals": {

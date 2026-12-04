@@ -605,6 +605,18 @@ func (w *checkedWriter) Write(b []byte) (int, error) {
 // Only a currently active business reference can deliver content. Storage
 // verifies the complete bytes before Write, then this guard rechecks access.
 func (s *Service) Download(ctx context.Context, p Principal, id string, dst io.Writer) error {
+	return s.deliverDownload(ctx, p, id, 0, 0, dst)
+}
+
+// DownloadRange delivers a verified byte interval from an authorized reference.
+func (s *Service) DownloadRange(ctx context.Context, p Principal, id string, offset, length int64, dst io.Writer) error {
+	if offset < 0 || length < 1 {
+		return ErrInput
+	}
+	return s.deliverDownload(ctx, p, id, offset, length, dst)
+}
+
+func (s *Service) deliverDownload(ctx context.Context, p Principal, id string, offset, length int64, dst io.Writer) error {
 	if !idOK(id) || dst == nil {
 		return ErrInput
 	}
@@ -613,11 +625,27 @@ func (s *Service) Download(ctx context.Context, p Principal, id string, dst io.W
 		return e
 	}
 	defer done()
-	return s.download(ctx, p, id, dst)
+	v, err := s.ReferenceVersion(ctx, p, id)
+	if err != nil {
+		return err
+	}
+	count := v.Size
+	if length > 0 {
+		if offset >= v.Size || length > v.Size-offset {
+			return ErrInput
+		}
+		count = length
+	}
+	return s.withDownloadGuard(ctx, p, []string{v.SHA256}, count, dst, func(out io.Writer) error {
+		if length > 0 {
+			out = &rangeWriter{Writer: out, start: offset, end: offset + length}
+		}
+		return s.download(ctx, p, id, v.ID, out)
+	})
 }
 
 // download reuses an already reserved transfer slot for an archive entry.
-func (s *Service) download(ctx context.Context, p Principal, id string, dst io.Writer) error {
+func (s *Service) download(ctx context.Context, p Principal, id, versionID string, dst io.Writer) error {
 	var object string
 	var expected Protection
 	check := func() error {
@@ -625,7 +653,7 @@ func (s *Service) download(ctx context.Context, p Principal, id string, dst io.W
 		if err != nil {
 			return err
 		}
-		if object != "" && object != v.ObjectID {
+		if v.ID != versionID || (object != "" && object != v.ObjectID) {
 			return ErrConflict
 		}
 		object = v.ObjectID
@@ -643,6 +671,9 @@ func (s *Service) download(ctx context.Context, p Principal, id string, dst io.W
 		return e
 	}
 	e := s.store.Download(ctx, s.cfg.Actor, object, &checkedWriter{check: check, dst: dst})
+	if errors.Is(e, errRangeDelivered) {
+		return nil
+	}
 	// A business denial from the final writer is already a media error.
 	if errors.Is(e, ErrDenied) || errors.Is(e, ErrConflict) {
 		return e
@@ -665,6 +696,8 @@ func (s *Service) ReviewDownload(ctx context.Context, p Principal, id string, ds
 	var quarantine, published Protection
 	var authAccess Access
 	var revision int64
+	var size int64
+	var digest string
 	check := func() error {
 		var f File
 		var v Version
@@ -683,6 +716,7 @@ func (s *Service) ReviewDownload(ctx context.Context, p Principal, id string, ds
 			return ErrConflict
 		}
 		object = v.ObjectID
+		size, digest = v.Size, v.SHA256
 		revision = v.Revision
 		quarantine = v.Profile.Quarantine
 		published = v.Profile.Published
@@ -713,9 +747,11 @@ func (s *Service) ReviewDownload(ctx context.Context, p Principal, id string, ds
 			return tx.Audit(Event{ID: newID(), Type: "media.version.reviewed.v1", Subject: id, Actor: p, Time: s.now(), Data: EventData{Revision: revision}})
 		})
 	}
-	e = s.store.ReviewDownload(ctx, s.cfg.Actor, object, &checkedWriter{check: auditRead, dst: dst})
-	if errors.Is(e, ErrDenied) || errors.Is(e, ErrConflict) {
-		return e
-	}
-	return storeError(e)
+	return s.withDownloadGuard(ctx, p, []string{digest}, size, dst, func(out io.Writer) error {
+		e := s.store.ReviewDownload(ctx, s.cfg.Actor, object, &checkedWriter{check: auditRead, dst: out})
+		if errors.Is(e, ErrDenied) || errors.Is(e, ErrConflict) {
+			return e
+		}
+		return storeError(e)
+	})
 }
