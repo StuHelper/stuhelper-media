@@ -461,6 +461,26 @@ type OutboxStatus struct {
 	Pending                 int64      `json:"pending"`
 }
 
+// PendingProfileAvatarReview defines model for PendingProfileAvatarReview.
+type PendingProfileAvatarReview struct {
+	ContentType string `json:"content_type"`
+
+	// CreatedAt Time when the logical file was created, in UTC.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id Media version identifier used by review-content and the existing decision operations.
+	Id   string `json:"id"`
+	Size int64  `json:"size"`
+}
+
+// PendingProfileAvatarReviewPage defines model for PendingProfileAvatarReviewPage.
+type PendingProfileAvatarReviewPage struct {
+	Items []PendingProfileAvatarReview `json:"items"`
+
+	// NextCursor Continuation cursor. Omitted when there is no next page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	Code              ProblemCode `json:"code"`
@@ -702,6 +722,14 @@ type PublishReferenceParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ListPendingProfileAvatarReviewsParams defines parameters for ListPendingProfileAvatarReviews.
+type ListPendingProfileAvatarReviewsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Continuation cursor returned by this operation. Omit on the first page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // CreateUploadParams defines parameters for CreateUpload.
 type CreateUploadParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -922,6 +950,11 @@ type ClientInterface interface {
 
 	// PublishReference performs a POST /api/v1/media/references/{id}/publication (the `PublishReference` operationId) request.
 	PublishReference(ctx context.Context, id string, params *PublishReferenceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListPendingProfileAvatarReviews performs a GET /api/v1/media/review/profile-avatars (the `ListPendingProfileAvatarReviews` operationId) request.
+	//
+	// Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations.
+	ListPendingProfileAvatarReviews(ctx context.Context, params *ListPendingProfileAvatarReviewsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateUploadWithBody performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 	// with any type of body and a specified content type.
@@ -1271,6 +1304,21 @@ func (c *Client) HeadReference(ctx context.Context, id string, params *HeadRefer
 // PublishReference performs a POST /api/v1/media/references/{id}/publication (the `PublishReference` operationId) request.
 func (c *Client) PublishReference(ctx context.Context, id string, params *PublishReferenceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPublishReferenceRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListPendingProfileAvatarReviews performs a GET /api/v1/media/review/profile-avatars (the `ListPendingProfileAvatarReviews` operationId) request.
+//
+// Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations.
+func (c *Client) ListPendingProfileAvatarReviews(ctx context.Context, params *ListPendingProfileAvatarReviewsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPendingProfileAvatarReviewsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2340,6 +2388,72 @@ func NewPublishReferenceRequest(server string, id string, params *PublishReferen
 	return req, nil
 }
 
+// NewListPendingProfileAvatarReviewsRequest constructs an http.Request for the ListPendingProfileAvatarReviews method
+func NewListPendingProfileAvatarReviewsRequest(server string, params *ListPendingProfileAvatarReviewsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/review/profile-avatars")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateUploadRequest calls the generic CreateUpload builder with application/json body
 func NewCreateUploadRequest(server string, params *CreateUploadParams, body CreateUploadJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2975,6 +3089,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	PublishReferenceWithResponse(ctx context.Context, id string, params *PublishReferenceParams, reqEditors ...RequestEditorFn) (*PublishReferenceResponse, error)
+
+	// ListPendingProfileAvatarReviewsWithResponse performs a GET /api/v1/media/review/profile-avatars (the `ListPendingProfileAvatarReviews` operationId) request.
+	//
+	// Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListPendingProfileAvatarReviewsWithResponse(ctx context.Context, params *ListPendingProfileAvatarReviewsParams, reqEditors ...RequestEditorFn) (*ListPendingProfileAvatarReviewsResponse, error)
 
 	// CreateUploadWithBodyWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 	// with any type of body and a specified content type.
@@ -4862,6 +4983,82 @@ func (r PublishReferenceResponse) ContentType() string {
 	return ""
 }
 
+// ListPendingProfileAvatarReviewsResponse503Headers the declared response headers of an HTTP 503 response for ListPendingProfileAvatarReviews
+type ListPendingProfileAvatarReviewsResponse503Headers struct {
+	RetryAfter *string
+}
+
+type ListPendingProfileAvatarReviewsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PendingProfileAvatarReviewPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ListPendingProfileAvatarReviewsResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPendingProfileAvatarReviewsResponse) GetJSON200() *PendingProfileAvatarReviewPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListPendingProfileAvatarReviewsResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListPendingProfileAvatarReviewsResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListPendingProfileAvatarReviewsResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListPendingProfileAvatarReviewsResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPendingProfileAvatarReviewsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPendingProfileAvatarReviewsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPendingProfileAvatarReviewsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPendingProfileAvatarReviewsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // CreateUploadResponse503Headers the declared response headers of an HTTP 503 response for CreateUpload
 type CreateUploadResponse503Headers struct {
 	RetryAfter *string
@@ -6253,6 +6450,19 @@ func (c *ClientWithResponses) PublishReferenceWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParsePublishReferenceResponse(rsp)
+}
+
+// ListPendingProfileAvatarReviewsWithResponse performs a GET /api/v1/media/review/profile-avatars (the `ListPendingProfileAvatarReviews` operationId) request.
+//
+// Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListPendingProfileAvatarReviewsWithResponse(ctx context.Context, params *ListPendingProfileAvatarReviewsParams, reqEditors ...RequestEditorFn) (*ListPendingProfileAvatarReviewsResponse, error) {
+	rsp, err := c.ListPendingProfileAvatarReviews(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPendingProfileAvatarReviewsResponse(rsp)
 }
 
 // CreateUploadWithBodyWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
@@ -8122,6 +8332,73 @@ func ParsePublishReferenceResponse(rsp *http.Response) (*PublishReferenceRespons
 	return response, nil
 }
 
+// ParseListPendingProfileAvatarReviewsResponse parses an HTTP response from a ListPendingProfileAvatarReviewsWithResponse call
+func ParseListPendingProfileAvatarReviewsResponse(rsp *http.Response) (*ListPendingProfileAvatarReviewsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPendingProfileAvatarReviewsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PendingProfileAvatarReviewPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers ListPendingProfileAvatarReviewsResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseCreateUploadResponse parses an HTTP response from a CreateUploadWithResponse call
 func ParseCreateUploadResponse(rsp *http.Response) (*CreateUploadResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -9216,6 +9493,9 @@ type ServerInterface interface {
 	// (POST /api/v1/media/references/{id}/publication)
 	PublishReference(w http.ResponseWriter, r *http.Request, id string, params PublishReferenceParams)
 
+	// (GET /api/v1/media/review/profile-avatars)
+	ListPendingProfileAvatarReviews(w http.ResponseWriter, r *http.Request, params ListPendingProfileAvatarReviewsParams)
+
 	// (POST /api/v1/media/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, params CreateUploadParams)
 
@@ -9958,6 +10238,52 @@ func (siw *ServerInterfaceWrapper) PublishReference(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListPendingProfileAvatarReviews operation middleware
+func (siw *ServerInterfaceWrapper) ListPendingProfileAvatarReviews(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPendingProfileAvatarReviewsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPendingProfileAvatarReviews(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateUpload operation middleware
 func (siw *ServerInterfaceWrapper) CreateUpload(w http.ResponseWriter, r *http.Request) {
 
@@ -10564,6 +10890,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/references/{id}/content", wrapper.DownloadReference)
 	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/api/v1/media/references/{id}/content", wrapper.HeadReference)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/references/{id}/publication", wrapper.PublishReference)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/review/profile-avatars", wrapper.ListPendingProfileAvatarReviews)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/uploads", wrapper.CreateUpload)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/media/uploads/{id}", wrapper.CancelUpload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/uploads/{id}", wrapper.GetUpload)

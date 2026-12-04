@@ -231,6 +231,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/review/profile-avatars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations. */
+        get: operations["ListPendingProfileAvatarReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/archives/manifest": {
         parameters: {
             query?: never;
@@ -600,6 +617,23 @@ export interface components {
             mode: "bhpan" | "mixed" | "cos_only" | "paused";
             /** @enum {string} */
             reason?: "storage_replica_shortage" | "storage_replica_space" | "file_too_large" | "storage_restricted_encryption_unavailable";
+        };
+        PendingProfileAvatarReview: {
+            /** @description Media version identifier used by review-content and the existing decision operations. */
+            id: string;
+            content_type: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: date-time
+             * @description Time when the logical file was created, in UTC.
+             */
+            created_at: string;
+        };
+        PendingProfileAvatarReviewPage: {
+            items: components["schemas"]["PendingProfileAvatarReview"][];
+            /** @description Continuation cursor. Omitted when there is no next page. */
+            next_cursor?: string;
         };
     };
     responses: {
@@ -1634,6 +1668,34 @@ export interface operations {
             413: components["responses"]["SanitizedFailure"];
             422: components["responses"]["SanitizedFailure"];
             429: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
+        };
+    };
+    ListPendingProfileAvatarReviews: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Continuation cursor returned by this operation. Omit on the first page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current authorized pending avatar page. An authorized empty queue returns an empty items array. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingProfileAvatarReviewPage"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
             503: components["responses"]["RetryableFailure"];
         };
     };

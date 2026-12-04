@@ -35,26 +35,27 @@ type versionRecord struct {
 	ReuseSource string `json:"reuse_source,omitempty"`
 	ReuseObject string `json:"reuse_object,omitempty"`
 	media.Version
-	ObjectID           string            `json:"object_id"`
-	HandleRetainLimit  time.Time         `json:"handle_retain_limit,omitzero"`
-	ObjectIssued       bool              `json:"object_issued"`
-	TypeValidated      bool              `json:"type_validated"`
-	UploadKey          string            `json:"upload_key,omitempty"`
-	UploadGeneration   int64             `json:"upload_generation"`
-	UploadUntil        time.Time         `json:"upload_until"`
-	ChunkKey           string            `json:"chunk_key,omitempty"`
-	ChunkOffset        int64             `json:"chunk_offset,omitempty"`
-	ChunkSize          int64             `json:"chunk_size,omitempty"`
-	ChunkSHA256        string            `json:"chunk_sha256,omitempty"`
-	ChunkIngestPending bool              `json:"chunk_ingest_pending,omitempty"`
-	Profile            media.Profile     `json:"profile"`
-	References         []media.Reference `json:"references"`
+	ObjectID               string                       `json:"object_id"`
+	HandleRetainLimit      time.Time                    `json:"handle_retain_limit,omitzero"`
+	ObjectIssued           bool                         `json:"object_issued"`
+	TypeValidated          bool                         `json:"type_validated"`
+	AvatarScreeningOutcome media.AvatarScreeningOutcome `json:"avatar_screening_outcome,omitempty"`
+	UploadKey              string                       `json:"upload_key,omitempty"`
+	UploadGeneration       int64                        `json:"upload_generation"`
+	UploadUntil            time.Time                    `json:"upload_until"`
+	ChunkKey               string                       `json:"chunk_key,omitempty"`
+	ChunkOffset            int64                        `json:"chunk_offset,omitempty"`
+	ChunkSize              int64                        `json:"chunk_size,omitempty"`
+	ChunkSHA256            string                       `json:"chunk_sha256,omitempty"`
+	ChunkIngestPending     bool                         `json:"chunk_ingest_pending,omitempty"`
+	Profile                media.Profile                `json:"profile"`
+	References             []media.Reference            `json:"references"`
 }
 
 func record(v media.Version) versionRecord {
 	return versionRecord{
 		Version: v, Prepared: v.Prepared, Shared: v.Shared, ReuseSource: v.ReuseSource, ReuseObject: v.ReuseObject,
-		ObjectID: v.ObjectID, HandleRetainLimit: v.HandleRetainLimit, ObjectIssued: v.ObjectIssued, TypeValidated: v.TypeValidated,
+		ObjectID: v.ObjectID, HandleRetainLimit: v.HandleRetainLimit, ObjectIssued: v.ObjectIssued, TypeValidated: v.TypeValidated, AvatarScreeningOutcome: v.AvatarScreeningOutcome,
 		UploadKey: v.UploadKey, UploadGeneration: v.UploadGeneration, UploadUntil: v.UploadUntil,
 		ChunkKey: v.ChunkKey, ChunkOffset: v.ChunkOffset, ChunkSize: v.ChunkSize, ChunkSHA256: v.ChunkSHA256,
 		ChunkIngestPending: v.ChunkIngestPending, Profile: v.Profile, References: v.References,
@@ -70,6 +71,7 @@ func (r versionRecord) value() media.Version {
 	v.HandleRetainLimit = r.HandleRetainLimit
 	v.ObjectIssued = r.ObjectIssued
 	v.TypeValidated = r.TypeValidated
+	v.AvatarScreeningOutcome = r.AvatarScreeningOutcome
 	v.UploadKey = r.UploadKey
 	v.UploadGeneration = r.UploadGeneration
 	v.UploadUntil = r.UploadUntil
@@ -234,6 +236,42 @@ func (t *transaction) Files(p media.Principal, filter media.FileListFilter) ([]m
 	}
 	return out, e
 }
+func (t *transaction) ProfileAvatarReviewCandidates(protection media.Protection, cursor string, limit int) ([]media.ProfileAvatarReviewCandidate, error) {
+	var cursorTime time.Time
+	var cursorID string
+	if cursor != "" {
+		var err error
+		cursorTime, cursorID, err = media.ParseFileCursor(cursor)
+		if err != nil {
+			return nil, err
+		}
+	}
+	scope, err := json.Marshal(protection)
+	if err != nil {
+		return nil, media.ErrInput
+	}
+	const query = `SELECT jsonb_build_object('file',f.data || jsonb_build_object('created_at',f.created_at),'version',v.data)
+FROM media.files f JOIN media.versions v ON f.id=v.file_id
+WHERE f.data->>'purpose'='profile_avatar'
+ AND NOT(f.data @> '{"retired":true}' OR f.data @> '{"disabled":true}' OR f.data @> '{"deleting":true}')
+ AND v.state='awaiting_approval'
+ AND v.data->>'avatar_screening_outcome' IN ('pass','refer')
+ AND v.data->'profile'->'quarantine'=$1::jsonb
+ AND COALESCE(v.data->>'object_id','')<>''
+ AND ($2::boolean OR (f.created_at,v.id)>($3::timestamptz,$4))
+ORDER BY f.created_at,v.id
+LIMIT $5`
+	rows, err := list[snapshotRow](t, query, string(scope), cursor == "", cursorTime, cursorID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]media.ProfileAvatarReviewCandidate, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, media.ProfileAvatarReviewCandidate{File: row.File.value(), Version: row.Version.value()})
+	}
+	return out, nil
+}
+
 func (t *transaction) SaveFile(v media.File) error {
 	clean := v
 	clean.CreatedAt = clean.CreatedAt.UTC().Truncate(time.Microsecond)
@@ -285,7 +323,7 @@ func (t *transaction) SaveVersion(v media.Version) error {
 	return nil
 }
 func (t *transaction) Counts(p media.Principal) (files, open int, err error) {
-	err = t.tx.QueryRowContext(t.ctx, `SELECT (SELECT count(*) FROM media.files WHERE owner_key=$1 AND NOT(data @> '{"retired":true}')),(SELECT count(*) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE f.owner_key=$1 AND v.state IN ('created','uploading','verifying'))`, owner(p)).Scan(&files, &open)
+	err = t.tx.QueryRowContext(t.ctx, `SELECT (SELECT count(*) FROM media.files WHERE owner_key=$1 AND NOT(data @> '{"retired":true}')),(SELECT count(*) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE f.owner_key=$1 AND (v.state IN ('created','uploading') OR (v.state='verifying' AND COALESCE(v.data->>'avatar_screening_outcome','')<>'pending')))`, owner(p)).Scan(&files, &open)
 	return files, open, safe(err)
 }
 func (t *transaction) Replay(k string, now time.Time) (media.Replay, error) {

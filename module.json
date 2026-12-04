@@ -123,6 +123,11 @@
     "GUARD-07": [
       "download_guard_test.go#TestDownloadGuardMetersRangesAliasesAndArchives",
       "download_guard_test.go#TestDownloadGuardAbortedTransferCountsWrittenBytes"
+    ],
+    "MEDIA-19": [
+      "profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths",
+      "profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration",
+      "profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion"
     ]
   }
 }

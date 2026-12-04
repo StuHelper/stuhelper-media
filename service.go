@@ -33,6 +33,9 @@ func New(r Repository, a Authorizer, store Store, c Config) (*Service, error) {
 	if r == nil || a == nil || store == nil || !c.Actor.Valid() || len(c.Profiles) == 0 || len(c.Profiles) > 64 || c.UploadTTL < time.Minute || c.UploadTTL > 24*time.Hour || c.UnreferencedTTL < c.UploadTTL || c.UnreferencedTTL > 24*time.Hour || c.OperationTimeout < time.Second || c.OperationTimeout > 5*time.Minute || c.ParallelTransfers < 1 || c.ParallelTransfers > 16 || c.MaxOpenUploads < 1 || c.MaxOpenUploads > 100 || c.MaxFilesPerOwner < 1 || c.MaxFilesPerOwner > 10000 || c.MaxVersions < 1 || c.MaxVersions > 100 || c.MaxReferences < 1 || c.MaxReferences > 100 || c.MaxAttempts < 1 || c.MaxAttempts > 100 {
 		return nil, ErrInput
 	}
+	if _, enabled := c.Profiles[ProfileAvatarPurpose]; enabled && c.ScreenProfileAvatar == nil {
+		return nil, ErrInput
+	}
 	if c.PendingApprovalTTL == 0 {
 		c.PendingApprovalTTL = c.UnreferencedTTL
 	}
@@ -467,7 +470,7 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 }
 func (s *Service) normalizeVersionProgress(v Version) Version {
 	switch {
-	case v.State == "awaiting_approval" || v.Approved || v.State == "ready":
+	case v.State == "awaiting_approval" || v.Approved || v.State == "ready" || v.State == "verifying" && v.AvatarScreeningOutcome == avatarScreeningPending:
 		v.UploadedBytes = v.Size
 	case terminal(v):
 		v.UploadedBytes = 0
@@ -660,7 +663,7 @@ func (s *Service) Approve(ctx context.Context, p Principal, id, key string) (Ver
 		}
 		return s.authorize(ctx, p, "media.versions.approve", access(f, v, nil))
 	}, func(tx Transaction) (any, error) {
-		if f.Disabled || f.Deleting || terminal(v) || v.State == "created" || v.State == "uploading" || v.State == "verifying" {
+		if f.Disabled || f.Deleting || terminal(v) || v.State == "created" || v.State == "uploading" || v.State == "verifying" || !v.Approved && !avatarReviewEligible(f, v) {
 			return nil, ErrConflict
 		}
 		if !v.Approved {
@@ -711,7 +714,7 @@ func (s *Service) Reject(ctx context.Context, p Principal, id, key, reason strin
 			}
 			return nil, ErrConflict
 		}
-		if v.State != "awaiting_approval" {
+		if v.State != "awaiting_approval" || !avatarReviewEligible(f, v) {
 			return nil, ErrConflict
 		}
 		if err := s.requireReclaimable(ctx, v); err != nil {
