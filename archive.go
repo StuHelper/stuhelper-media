@@ -138,8 +138,10 @@ func (s *Service) ArchiveManifest(ctx context.Context, p Principal, ids []string
 		out.TotalSize += v.Size
 		out.Entries = append(out.Entries, ArchiveEntry{ReferenceID: id, VersionID: v.ID, Path: fmt.Sprintf("files/%03d/%s", n+1, name), Filename: v.Filename, Size: v.Size, SHA256: v.SHA256})
 	}
-	out.EstimatedZipBytes = estimateArchiveZipBytes(out)
-	out.EstimatedZipBytes = estimateArchiveZipBytes(out)
+	// The archive includes a manifest that records the archive's own size.
+	for estimated := estimateArchiveZipBytes(out); estimated != out.EstimatedZipBytes; estimated = estimateArchiveZipBytes(out) {
+		out.EstimatedZipBytes = estimated
+	}
 	return out, nil
 }
 
@@ -225,16 +227,30 @@ func (s *Service) Archive(ctx context.Context, p Principal, ids []string, dst io
 	if e != nil {
 		return e
 	}
+	digests := make([]string, 0, len(manifest.Entries))
+	seen := make(map[string]bool, len(manifest.Entries))
+	for _, entry := range manifest.Entries {
+		if !seen[entry.SHA256] {
+			digests = append(digests, entry.SHA256)
+			seen[entry.SHA256] = true
+		}
+	}
+	return s.withDownloadGuard(ctx, p, digests, manifest.EstimatedZipBytes, dst, func(out io.Writer) error {
+		return s.writeArchive(ctx, p, ids, manifest, out)
+	})
+}
+
+func (s *Service) writeArchive(ctx context.Context, p Principal, ids []string, manifest ArchiveManifest, dst io.Writer) error {
 	z := zip.NewWriter(&contextWriter{ctx: ctx, dst: dst})
 	for _, entry := range manifest.Entries {
 		// Delay headers until Download has validated bytes and current authority.
 		lazy := &archiveEntryWriter{archive: z, name: entry.Path}
-		if e = s.download(ctx, p, entry.ReferenceID, lazy); e != nil {
+		if e := s.download(ctx, p, entry.ReferenceID, entry.VersionID, lazy); e != nil {
 			return e
 		}
 	}
 	// Revocation during the package transfer prevents a valid complete archive.
-	if _, e = s.ArchiveManifest(ctx, p, ids); e != nil {
+	if _, e := s.ArchiveManifest(ctx, p, ids); e != nil {
 		return e
 	}
 	w, e := z.CreateHeader(&zip.FileHeader{Name: "manifest.json", Method: zip.Store})

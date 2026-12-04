@@ -493,6 +493,7 @@ func failure(w http.ResponseWriter, e error) {
 		{media.ErrIntegrity, 422, 0},
 		{media.ErrType, 422, 0},
 		{media.ErrOpenUploadsLimit, 429, 0},
+		{media.ErrDownloadLimited, 429, 0},
 		{media.ErrTransferBusy, 503, 3},
 		{media.ErrReplicaShortage, 503, 0},
 		{media.ErrReplicaSpace, 503, 0},
@@ -508,6 +509,10 @@ func failure(w http.ResponseWriter, e error) {
 		}
 	}
 	out := problemBody{Code: code}
+	var retry interface{ RetryAfterSeconds() int }
+	if errors.As(e, &retry) {
+		retryAfter = int64(retry.RetryAfterSeconds())
+	}
 	if limit, ok := media.ErrorLimit(e); ok {
 		out.Limit = &limit
 	}
@@ -641,7 +646,6 @@ type downloadWriter struct {
 	partial     bool
 	rangeStart  int64
 	rangeEnd    int64
-	offset      int64
 	started     bool
 }
 
@@ -658,21 +662,7 @@ func (w *downloadWriter) Write(b []byte) (int, error) {
 		}
 		w.started = true
 	}
-	if !w.partial {
-		return w.ResponseWriter.Write(b)
-	}
-	chunkStart := w.offset
-	chunkEnd := w.offset + int64(len(b))
-	w.offset = chunkEnd
-	sliceStart := max(chunkStart, w.rangeStart)
-	sliceEnd := min(chunkEnd, w.rangeEnd+1)
-	if sliceStart >= sliceEnd {
-		return len(b), nil
-	}
-	if _, err := w.ResponseWriter.Write(b[sliceStart-chunkStart : sliceEnd-chunkStart]); err != nil {
-		return 0, err
-	}
-	return len(b), nil
+	return w.ResponseWriter.Write(b)
 }
 
 func (h *handler) HeadReference(w http.ResponseWriter, r *http.Request, id string, _ sdk.HeadReferenceParams) {
@@ -735,7 +725,11 @@ func (h *handler) DownloadReference(w http.ResponseWriter, r *http.Request, id s
 		rangeStart:     start,
 		rangeEnd:       end,
 	}
-	e = h.s.Download(r.Context(), p, id, dst)
+	if partial {
+		e = h.s.DownloadRange(r.Context(), p, id, start, end-start+1, dst)
+	} else {
+		e = h.s.Download(r.Context(), p, id, dst)
+	}
 	if e != nil && dst.started {
 		panic(http.ErrAbortHandler)
 	}

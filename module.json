@@ -115,6 +115,10 @@
     ],
     "RET-13": [
       "reuse_test.go#TestSharedHandleCleanupRetentionPreservesHeldVersionAndOtherHandle"
+    ],
+    "GUARD-07": [
+      "download_guard_test.go#TestDownloadGuardMetersRangesAliasesAndArchives",
+      "download_guard_test.go#TestDownloadGuardAbortedTransferCountsWrittenBytes"
     ]
   }
 }

@@ -143,6 +143,7 @@ func (f ObserverFunc) Observe(ctx context.Context, o Observation) {
 }
 
 type Config struct {
+	DownloadGuard                                                                      DownloadGuard
 	SourceRetention                                                                    SourceRetention
 	Profiles                                                                           map[string]Profile
 	Actor                                                                              Principal
