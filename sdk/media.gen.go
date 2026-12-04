@@ -899,11 +899,13 @@ type ClientInterface interface {
 	PruneHistory(ctx context.Context, body PruneHistoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListProfiles performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
+	//
+	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
 	ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetUploadIntake performs a GET /api/v1/media/profiles/{purpose}/intake (the `GetUploadIntake` operationId) request.
 	//
-	// Check the requested size against current quarantine and publication placement for the authenticated purpose.
+	// Checks the proposed size against current upload limits and consults storage placement when the size is allowed.
 	GetUploadIntake(ctx context.Context, purpose string, params *GetUploadIntakeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReleaseReference performs a DELETE /api/v1/media/references/{id} (the `ReleaseReference` operationId) request.
@@ -923,10 +925,14 @@ type ClientInterface interface {
 
 	// CreateUploadWithBody performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	CreateUploadWithBody(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateUpload performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 	// Takes a body of the `application/json` content type.
+	//
+	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	CreateUpload(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CancelUpload performs a DELETE /api/v1/media/uploads/{id} (the `CancelUpload` operationId) request.
@@ -1181,6 +1187,8 @@ func (c *Client) PruneHistory(ctx context.Context, body PruneHistoryJSONRequestB
 }
 
 // ListProfiles performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
+//
+// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
 func (c *Client) ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListProfilesRequest(c.Server)
 	if err != nil {
@@ -1195,7 +1203,7 @@ func (c *Client) ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn
 
 // GetUploadIntake performs a GET /api/v1/media/profiles/{purpose}/intake (the `GetUploadIntake` operationId) request.
 //
-// Check the requested size against current quarantine and publication placement for the authenticated purpose.
+// Checks the proposed size against current upload limits and consults storage placement when the size is allowed.
 func (c *Client) GetUploadIntake(ctx context.Context, purpose string, params *GetUploadIntakeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetUploadIntakeRequest(c.Server, purpose, params)
 	if err != nil {
@@ -1275,6 +1283,8 @@ func (c *Client) PublishReference(ctx context.Context, id string, params *Publis
 
 // CreateUploadWithBody performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 // with any type of body and a specified content type.
+//
+// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 func (c *Client) CreateUploadWithBody(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUploadRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
@@ -1289,6 +1299,8 @@ func (c *Client) CreateUploadWithBody(ctx context.Context, params *CreateUploadP
 
 // CreateUpload performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 // Takes a body of the `application/json` content type.
+//
+// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 func (c *Client) CreateUpload(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUploadRequest(c.Server, params, body)
 	if err != nil {
@@ -2927,12 +2939,14 @@ type ClientWithResponsesInterface interface {
 
 	// ListProfilesWithResponse performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 	//
+	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error)
 
 	// GetUploadIntakeWithResponse performs a GET /api/v1/media/profiles/{purpose}/intake (the `GetUploadIntake` operationId) request.
 	//
-	// Check the requested size against current quarantine and publication placement for the authenticated purpose.
+	// Checks the proposed size against current upload limits and consults storage placement when the size is allowed.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetUploadIntakeWithResponse(ctx context.Context, purpose string, params *GetUploadIntakeParams, reqEditors ...RequestEditorFn) (*GetUploadIntakeResponse, error)
@@ -2965,11 +2979,15 @@ type ClientWithResponsesInterface interface {
 	// CreateUploadWithBodyWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 	// with any type of body and a specified content type.
 	//
+	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateUploadWithBodyWithResponse(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error)
 
 	// CreateUploadWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	CreateUploadWithResponse(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error)
 
 	// CancelUploadWithResponse performs a DELETE /api/v1/media/uploads/{id} (the `CancelUpload` operationId) request.
@@ -6158,6 +6176,8 @@ func (c *ClientWithResponses) PruneHistoryWithResponse(ctx context.Context, body
 
 // ListProfilesWithResponse performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 //
+// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error) {
 	rsp, err := c.ListProfiles(ctx, reqEditors...)
@@ -6169,7 +6189,7 @@ func (c *ClientWithResponses) ListProfilesWithResponse(ctx context.Context, reqE
 
 // GetUploadIntakeWithResponse performs a GET /api/v1/media/profiles/{purpose}/intake (the `GetUploadIntake` operationId) request.
 //
-// Check the requested size against current quarantine and publication placement for the authenticated purpose.
+// Checks the proposed size against current upload limits and consults storage placement when the size is allowed.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetUploadIntakeWithResponse(ctx context.Context, purpose string, params *GetUploadIntakeParams, reqEditors ...RequestEditorFn) (*GetUploadIntakeResponse, error) {
@@ -6238,6 +6258,8 @@ func (c *ClientWithResponses) PublishReferenceWithResponse(ctx context.Context, 
 // CreateUploadWithBodyWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 // with any type of body and a specified content type.
 //
+// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateUploadWithBodyWithResponse(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error) {
 	rsp, err := c.CreateUploadWithBody(ctx, params, contentType, body, reqEditors...)
@@ -6249,6 +6271,8 @@ func (c *ClientWithResponses) CreateUploadWithBodyWithResponse(ctx context.Conte
 
 // CreateUploadWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 func (c *ClientWithResponses) CreateUploadWithResponse(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error) {
 	rsp, err := c.CreateUpload(ctx, params, body, reqEditors...)
 	if err != nil {

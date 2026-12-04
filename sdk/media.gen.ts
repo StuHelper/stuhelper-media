@@ -11,6 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. */
         get: operations["ListProfiles"];
         put?: never;
         post?: never;
@@ -29,6 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits. */
         post: operations["CreateUpload"];
         delete?: never;
         options?: never;
@@ -333,7 +335,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Check the requested size against current quarantine and publication placement for the authenticated purpose. */
+        /** @description Checks the proposed size against current upload limits and consults storage placement when the size is allowed. */
         get: operations["GetUploadIntake"];
         put?: never;
         post?: never;
@@ -2097,7 +2099,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Authorized upload purposes and package limits for the current user without internal storage classifications. */
+            /** @description Whether an upload of the proposed size can be accepted for the authorized purpose. */
             200: {
                 headers: {
                     [name: string]: unknown;

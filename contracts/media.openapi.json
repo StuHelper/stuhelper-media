@@ -14,6 +14,7 @@
     "/api/v1/media/profiles": {
       "get": {
         "operationId": "ListProfiles",
+        "description": "Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.",
         "responses": {
           "200": {
             "description": "Authorized upload purposes and package limits for the current user without internal storage classifications.",
@@ -121,6 +122,7 @@
     "/api/v1/media/uploads": {
       "post": {
         "operationId": "CreateUpload",
+        "description": "A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.",
         "parameters": [
           {
             "in": "header",
@@ -2276,9 +2278,10 @@
     "/api/v1/media/profiles/{purpose}/intake": {
       "get": {
         "operationId": "GetUploadIntake",
+        "description": "Checks the proposed size against current upload limits and consults storage placement when the size is allowed.",
         "responses": {
           "200": {
-            "description": "Authorized upload purposes and package limits for the current user without internal storage classifications.",
+            "description": "Whether an upload of the proposed size can be accepted for the authorized purpose.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2401,8 +2404,7 @@
               "maximum": 1073741824
             }
           }
-        ],
-        "description": "Check the requested size against current quarantine and publication placement for the authenticated purpose."
+        ]
       }
     }
   },
