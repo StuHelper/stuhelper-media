@@ -357,6 +357,11 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 		}
 		return s.authorize(ctx, p, "media.uploads.create", Access{FileID: r.FileID, Purpose: r.Purpose, Owner: p, Protection: profile.Quarantine})
 	}, func(tx Transaction) (any, error) {
+		// A deployment may have tightened an unfinished reservation's hard limits.
+		limits := UploadLimits{AllowedTypes: profile.AllowedTypes, MaxSize: profile.MaxSize}
+		if err := limits.validate(r); err != nil {
+			return nil, err
+		}
 		files, open, e := tx.Counts(p)
 		if e != nil {
 			return nil, e

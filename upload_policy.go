@@ -45,6 +45,10 @@ func (s *Service) validateUploadLimits(ctx context.Context, in UploadRequest, pr
 	if err != nil {
 		return err
 	}
+	return limits.validate(in)
+}
+
+func (limits UploadLimits) validate(in UploadRequest) error {
 	if !slices.Contains(limits.AllowedTypes, in.ContentType) {
 		return ErrTypeNotAllowed
 	}

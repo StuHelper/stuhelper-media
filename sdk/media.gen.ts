@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay of an existing reservation or upload keeps its original request. */
+        /** @description A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits. */
         post: operations["CreateUpload"];
         delete?: never;
         options?: never;

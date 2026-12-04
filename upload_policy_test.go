@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	media "github.com/StuHelper/stuhelper-media"
+	storage "github.com/StuHelper/stuhelper-storage"
 )
 
 type runtimeUploadPolicy struct {
@@ -109,5 +110,33 @@ func TestCurrentUploadPolicyBoundsFreshRequestsAndKeepsPendingUploads(t *testing
 	must(t, err)
 	if len(list.Profiles) != 0 || policy.calls != calls {
 		t.Fatalf("policy lookup ran before authorization: profiles=%+v, calls=%d", list.Profiles, policy.calls-calls)
+	}
+}
+
+type unavailableUploadStorage struct{ media.Store }
+
+func (unavailableUploadStorage) Create(context.Context, media.Principal, string, storage.CreateRequest) (storage.Status, error) {
+	return storage.Status{}, storage.ErrReplicaShortage
+}
+
+func TestPendingReservationRespectsCurrentDeploymentCeiling(t *testing.T) {
+	h := newFixture(t)
+	in := request([]byte("older reservation"))
+	unavailable, err := media.New(h.repo, h.policy, unavailableUploadStorage{Store: h.store}, h.cfg)
+	must(t, err)
+	t.Cleanup(func() { must(t, unavailable.Close(context.Background())) })
+	const key = "reserved-before-deploy"
+	if _, err := unavailable.CreateUpload(h.ctx, user, key, in); !errors.Is(err, media.ErrReplicaShortage) {
+		t.Fatalf("expected a reservation without a committed session: %v", err)
+	}
+
+	profile := h.cfg.Profiles[in.Purpose]
+	profile.MaxSize = 8
+	h.cfg.Profiles[in.Purpose] = profile
+	tightened, err := media.New(h.repo, h.policy, h.store, h.cfg)
+	must(t, err)
+	t.Cleanup(func() { must(t, tightened.Close(context.Background())) })
+	if _, err := tightened.CreateUpload(h.ctx, user, key, in); !errors.Is(err, media.ErrUploadTooLarge) {
+		t.Fatalf("unfinished reservation bypassed tightened deployment ceiling: %v", err)
 	}
 }
