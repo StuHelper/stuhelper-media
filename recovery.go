@@ -59,7 +59,7 @@ func (s *Service) Sweep(ctx context.Context, n int, after string) (string, error
 
 func (s *Service) expiryDue(v Version) bool {
 	now := s.now()
-	open := v.State == "created" || v.State == "uploading" || v.State == "verifying"
+	open := v.State == "created" || v.State == "uploading" || v.State == "verifying" && v.AvatarScreeningOutcome != avatarScreeningPending
 	return !terminal(v) && !v.UploadUntil.After(now) && activeReferences(v) == 0 &&
 		(!v.RetainUntil.After(now) || open && !v.ExpiresAt.After(now))
 }
@@ -226,7 +226,7 @@ func (s *Service) advance(ctx context.Context, j Job, f File, v Version) (bool, 
 	if !v.ObjectIssued {
 		return false, nil
 	}
-	if v.Reused && !terminal(v) && v.State == "verifying" {
+	if v.Reused && !terminal(v) && v.State == "verifying" && v.AvatarScreeningOutcome != avatarScreeningPending {
 		_, e := s.reuseUpload(ctx, f.Owner, v.ID)
 		return e == nil, e
 	}
@@ -276,6 +276,9 @@ func (s *Service) advance(ctx context.Context, j Job, f File, v Version) (bool, 
 		return true, nil
 	}
 	if v.State == "uploading" || v.State == "verifying" {
+		if f.Purpose == ProfileAvatarPurpose {
+			return true, s.screenVerifiedAvatar(ctx, j, f, v, id, st)
+		}
 		_, e = s.updateObserved(ctx, v, "awaiting_approval")
 		return true, e
 	}
@@ -320,21 +323,24 @@ func (s *Service) updateObserved(ctx context.Context, observed Version, state st
 		if state == "awaiting_approval" && v.State != "uploading" && v.State != "verifying" {
 			return nil
 		}
-		v.State = state
-		v.UploadedBytes = v.Size
-		v.ChunkIngestPending = false
-		v.ErrorCode = ""
+		if state == "awaiting_approval" {
+			s.confirmUpload(f, &v)
+		} else {
+			v.State = state
+			v.UploadedBytes = v.Size
+			v.ChunkIngestPending = false
+			v.ErrorCode = ""
+		}
 		v.UploadUntil = time.Time{}
 		v.UploadGeneration++
-		s.extendPendingRetention(&v)
 		v.Revision++
 		if e = tx.SaveVersion(v); e != nil {
 			return e
 		}
 		out = v
-		return s.emit(ctx, tx, s.cfg.Actor, "media.version."+state, v.ID, v.Revision, v.Profile.SchoolID, nil)
+		return s.emit(ctx, tx, s.cfg.Actor, "media.version."+v.State, v.ID, v.Revision, v.Profile.SchoolID, nil)
 	})
-	if err == nil && out.State == state {
+	if err == nil && (out.State == state || out.AvatarScreeningOutcome == avatarScreeningPending) {
 		s.staging.remove(observed.ID)
 	}
 	return out, err

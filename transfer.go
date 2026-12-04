@@ -23,7 +23,7 @@ func streamMatches(src io.Reader, size int64, wantSHA256 string) bool {
 }
 
 func (s *Service) ensureObject(ctx context.Context, v Version) (string, error) {
-	if v.ObjectID != "" && (!v.Reused || v.State != "verifying") {
+	if v.ObjectID != "" && (!v.Reused || v.State != "verifying" || v.AvatarScreeningOutcome == avatarScreeningPending) {
 		return v.ObjectID, nil
 	}
 	if !v.ObjectIssued {
@@ -114,7 +114,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 		if v.UploadKey != "" && v.UploadKey != key {
 			return ErrConflict
 		}
-		if v.State == "awaiting_approval" || v.Approved {
+		if v.State == "awaiting_approval" || v.Approved || v.AvatarScreeningOutcome == avatarScreeningPending {
 			v.UploadedBytes = v.Size
 			complete = true
 			return nil
@@ -210,10 +210,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 		current.Revision++
 		switch {
 		case e == nil:
-			current.State = "awaiting_approval"
-			current.UploadedBytes = current.Size
-			current.ErrorCode = ""
-			s.extendPendingRetention(&current)
+			s.confirmUpload(f, &current)
 		case errors.Is(e, ErrUploadTooLarge):
 			current.State = "created"
 			current.UploadedBytes = 0
@@ -360,7 +357,7 @@ func (s *Service) replayChunk(ctx context.Context, p Principal, v Version, offse
 	if n != v.ChunkSize || hex.EncodeToString(hasher.Sum(nil)) != v.ChunkSHA256 {
 		return Version{}, ErrConflict
 	}
-	if v.State != "verifying" {
+	if v.State != "verifying" || v.AvatarScreeningOutcome == avatarScreeningPending {
 		return s.normalizeVersionProgress(v), nil
 	}
 	if v.UploadUntil.After(s.now()) {
@@ -384,7 +381,7 @@ func (s *Service) replayChunk(ctx context.Context, p Principal, v Version, offse
 		return v, ErrUploadUnconfirmed
 	}
 	current, err := s.updateObserved(ctx, v, "awaiting_approval")
-	if err == nil && current.State != "awaiting_approval" && !current.Approved {
+	if err == nil && current.State != "awaiting_approval" && !current.Approved && current.AvatarScreeningOutcome != avatarScreeningPending {
 		err = ErrConflict
 	}
 	return current, err
@@ -548,10 +545,7 @@ func (s *Service) finishAppend(ctx context.Context, p Principal, v Version, chun
 		}
 		switch {
 		case e == nil && newOffset == current.Size:
-			current.State = "awaiting_approval"
-			current.ChunkIngestPending = false
-			s.extendPendingRetention(&current)
-			current.ErrorCode = ""
+			s.confirmUpload(f, &current)
 		case e == nil:
 			current.UploadedBytes = newOffset
 			current.TypeValidated = typeValidated
@@ -709,7 +703,7 @@ func (s *Service) ReviewDownload(ctx context.Context, p Principal, id string, ds
 		if e = s.authorize(ctx, p, "media.versions.review", authAccess); e != nil {
 			return e
 		}
-		if f.Disabled || f.Deleting || terminal(v) || (v.State != "awaiting_approval" && !v.Approved) || v.ObjectID == "" {
+		if f.Disabled || f.Deleting || terminal(v) || (!v.Approved && (v.State != "awaiting_approval" || !avatarReviewEligible(f, v))) || v.ObjectID == "" {
 			return ErrDenied
 		}
 		if object != "" && object != v.ObjectID {

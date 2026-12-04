@@ -265,6 +265,19 @@ func (h *handler) UploadContent(w http.ResponseWriter, r *http.Request, id strin
 	h.respond(w, r, out, e)
 }
 
+func (h *handler) ListPendingProfileAvatarReviews(w http.ResponseWriter, r *http.Request, params sdk.ListPendingProfileAvatarReviewsParams) {
+	limit := 50
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	var cursor string
+	if params.Cursor != nil {
+		cursor = *params.Cursor
+	}
+	out, err := h.s.ListPendingProfileAvatarReviews(r.Context(), principalOf(r), limit, cursor)
+	h.respond(w, r, out, err)
+}
+
 func (h *handler) ListFiles(w http.ResponseWriter, r *http.Request, params sdk.ListFilesParams) {
 	for name, values := range r.URL.Query() {
 		if len(values) != 1 || (name != "limit" && name != "cursor" && name != "purpose" && name != "state") {

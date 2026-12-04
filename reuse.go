@@ -81,16 +81,17 @@ func (s *Service) chooseReuse(ctx context.Context, p Principal, key string, r Up
 	return Version{}, nil
 }
 func (s *Service) reuseUpload(ctx context.Context, p Principal, id string) (Version, error) {
+	var f File
 	var v Version
 	check := func(tx Transaction) error {
 		if e := tx.Lock("owner:" + hash(p)); e != nil {
 			return e
 		}
-		f, current, e := s.load(tx, id)
+		file, current, e := s.load(tx, id)
 		if e != nil {
 			return e
 		}
-		v = current
+		f, v = file, current
 		if f.Owner != p {
 			return ErrDenied
 		}
@@ -100,7 +101,7 @@ func (s *Service) reuseUpload(ctx context.Context, p Principal, id string) (Vers
 		if e = s.authorize(ctx, p, "media.uploads.create", access(f, current, nil)); e != nil {
 			return e
 		}
-		if current.State != "verifying" {
+		if current.State != "verifying" || current.AvatarScreeningOutcome == avatarScreeningPending {
 			return nil
 		}
 		if !current.Reused || current.ReuseSource == "" || !current.ExpiresAt.After(s.now()) {
@@ -119,7 +120,7 @@ func (s *Service) reuseUpload(ctx context.Context, p Principal, id string) (Vers
 	if e := s.repo.Transaction(ctx, check); e != nil {
 		return v, e
 	}
-	if v.State != "verifying" {
+	if v.State != "verifying" || v.AvatarScreeningOutcome == avatarScreeningPending {
 		return v, nil
 	}
 	object, e := s.ensureObject(ctx, v)
@@ -137,13 +138,10 @@ func (s *Service) reuseUpload(ctx context.Context, p Principal, id string) (Vers
 		if e := check(tx); e != nil {
 			return e
 		}
-		if v.State != "verifying" {
+		if v.State != "verifying" || v.AvatarScreeningOutcome == avatarScreeningPending {
 			return nil
 		}
-		v.State = "awaiting_approval"
-		v.UploadedBytes = v.Size
-		v.ErrorCode = ""
-		s.extendPendingRetention(&v)
+		s.confirmUpload(f, &v)
 		return s.save(ctx, tx, p, v, "media.upload.reused", nil)
 	})
 	if e != nil {

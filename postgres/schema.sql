@@ -41,6 +41,31 @@ CREATE TABLE IF NOT EXISTS media.jobs (
  available_at timestamptz NOT NULL, lease_until timestamptz NOT NULL, data jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS media_jobs_claim ON media.jobs(state,available_at,lease_until);
+CREATE INDEX IF NOT EXISTS media_profile_avatar_review_files ON media.files(created_at,id)
+ WHERE data->>'purpose'='profile_avatar' AND NOT(data @> '{"retired":true}' OR data @> '{"disabled":true}' OR data @> '{"deleting":true}');
+CREATE INDEX IF NOT EXISTS media_profile_avatar_review_versions ON media.versions(file_id,id)
+ WHERE state='awaiting_approval' AND data->>'avatar_screening_outcome' IN ('pass','refer');
+
+-- Pending legacy avatars enter the same preliminary check as newly verified
+-- uploads. Already approved versions and their existing references stay active.
+WITH requeued AS (
+ UPDATE media.versions v
+ SET state='verifying',
+     data=v.data || jsonb_build_object(
+       'state','verifying','avatar_screening_outcome','pending',
+       'revision',(v.data->>'revision')::bigint+1,'error_code','')
+ FROM media.files f
+ WHERE f.id=v.file_id AND f.data->>'purpose'='profile_avatar'
+   AND v.state='awaiting_approval' AND NOT(v.data ? 'avatar_screening_outcome')
+ RETURNING v.id
+)
+INSERT INTO media.jobs(version_id,state,available_at,lease_until,data)
+SELECT id,'pending',statement_timestamp(),'0001-01-01T00:00:00Z',
+       jsonb_build_object('VersionID',id,'State','pending','AvailableAt',statement_timestamp())
+FROM requeued
+ON CONFLICT(version_id) DO UPDATE
+SET state=EXCLUDED.state,available_at=EXCLUDED.available_at,lease_until=EXCLUDED.lease_until,
+    data=EXCLUDED.data || jsonb_build_object('Generation',COALESCE((media.jobs.data->>'Generation')::bigint,0)+1);
 CREATE TABLE IF NOT EXISTS media.replays (key text PRIMARY KEY, data jsonb NOT NULL);
 -- Give undated legacy responses a full replay window from migration.
 ALTER TABLE media.replays ADD COLUMN IF NOT EXISTS expires_at timestamptz NOT NULL DEFAULT (now()+interval '24 hours');

@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-05
 ---
 
 # Media 实施状态
@@ -15,6 +15,8 @@ media 提供上传、隔离审核、业务引用、下载与打包。持久化�
 develop 的 Media 检查在隔离 PostgreSQL 下执行生成一致性、场景登记、TypeScript 编译、文档、Go race、vet、构建和工作流检查。场景覆盖数据库身份隔离、授权、重启恢复和引用生命周期。[develop 检查](https://github.com/StuHelper/stuhelper-media/actions/runs/44619237315)
 
 隔离 PostgreSQL 覆盖最后分片的回复丢失、执行代次过期、并发重放与存储待确认。测试核对原句柄、已收偏移、版本修订和供应商写入次数。到期测试模拟单条保留查询故障，核对独立退避及恢复后清理。
+
+头像初审与人工队列已经接入版本恢复。隔离回归覆盖整包、分片和免传、机器通过与转人工、机器拒绝、撤销审核权限、旧待审版本重排，以及取消后的迟到初审结果。
 
 ## 待验证
 
