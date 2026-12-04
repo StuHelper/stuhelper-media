@@ -539,7 +539,7 @@ export interface components {
         /** @enum {string} */
         VersionErrorCode: "" | "media_integrity_failed" | "media_content_type_rejected" | "media_upload_expired" | "media_upload_result_unconfirmed" | "media_unavailable" | "media_permission_denied" | "media_conflict" | "media_capacity_unavailable" | "media_transfer_busy";
         /** @enum {string} */
-        ProblemCode: "authentication_required" | "media_invalid_input" | "media_filename_invalid" | "media_type_not_allowed" | "media_permission_denied" | "media_not_found" | "media_conflict" | "media_upload_expired" | "media_upload_too_large" | "media_archive_too_large" | "media_integrity_failed" | "media_content_type_rejected" | "media_open_uploads_limit" | "media_file_limit_exceeded" | "media_version_limit_exceeded" | "media_reference_limit_exceeded" | "media_transfer_busy" | "media_capacity_unavailable" | "media_unavailable" | "method_not_allowed" | "media_storage_replica_shortage" | "media_storage_replica_space" | "media_upload_result_unconfirmed" | "media_storage_restricted_encryption_unavailable";
+        ProblemCode: "authentication_required" | "media_invalid_input" | "media_filename_invalid" | "media_type_not_allowed" | "media_permission_denied" | "media_not_found" | "media_conflict" | "media_upload_expired" | "media_upload_too_large" | "media_archive_too_large" | "media_integrity_failed" | "media_content_type_rejected" | "media_open_uploads_limit" | "media_file_limit_exceeded" | "media_version_limit_exceeded" | "media_reference_limit_exceeded" | "media_transfer_busy" | "media_capacity_unavailable" | "media_unavailable" | "method_not_allowed" | "media_storage_replica_shortage" | "media_storage_replica_space" | "media_upload_result_unconfirmed" | "media_storage_restricted_encryption_unavailable" | "media_download_limited";
         JobTotals: {
             /** Format: int64 */
             pending: number;
@@ -1328,7 +1328,17 @@ export interface operations {
             410: components["responses"]["SanitizedFailure"];
             413: components["responses"]["SanitizedFailure"];
             422: components["responses"]["SanitizedFailure"];
-            429: components["responses"]["SanitizedFailure"];
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["RetryableFailure"];
         };
     };
@@ -1468,7 +1478,17 @@ export interface operations {
                 };
             };
             422: components["responses"]["SanitizedFailure"];
-            429: components["responses"]["SanitizedFailure"];
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["RetryableFailure"];
         };
     };
@@ -1562,6 +1582,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description HEAD failure; HTTP status only. */
             503: {
                 headers: {
@@ -1636,7 +1665,17 @@ export interface operations {
             410: components["responses"]["SanitizedFailure"];
             413: components["responses"]["SanitizedFailure"];
             422: components["responses"]["SanitizedFailure"];
-            429: components["responses"]["SanitizedFailure"];
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["RetryableFailure"];
         };
     };
@@ -1670,7 +1709,17 @@ export interface operations {
             410: components["responses"]["SanitizedFailure"];
             413: components["responses"]["SanitizedFailure"];
             422: components["responses"]["SanitizedFailure"];
-            429: components["responses"]["SanitizedFailure"];
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["RetryableFailure"];
         };
     };
@@ -1702,6 +1751,17 @@ export interface operations {
             410: components["responses"]["SanitizedFailure"];
             413: components["responses"]["SanitizedFailure"];
             422: components["responses"]["SanitizedFailure"];
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["SanitizedFailure"];
         };
     };
