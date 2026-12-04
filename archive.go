@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-// ArchiveLimits returns the configured limits so a composing business service
-// can reject an incompatible package policy before accepting user requests.
+// ArchiveLimits returns deployment ceilings for the host's capability checks.
+// New business packages use CurrentArchiveLimits during admission.
 func (s *Service) ArchiveLimits() (files int, bytes int64) {
 	return s.cfg.MaxArchiveFiles, s.cfg.MaxArchiveBytes
 }
@@ -98,6 +98,10 @@ func (s *Service) ListFilesFiltered(ctx context.Context, p Principal, filter Fil
 }
 
 func (s *Service) ArchiveManifest(ctx context.Context, p Principal, ids []string) (ArchiveManifest, error) {
+	return s.archiveManifest(ctx, p, ids, true)
+}
+
+func (s *Service) archiveManifest(ctx context.Context, p Principal, ids []string, admit bool) (ArchiveManifest, error) {
 	ctx, finish, startErr := s.operation(ctx)
 	if startErr != nil {
 		return ArchiveManifest{}, startErr
@@ -115,7 +119,22 @@ func (s *Service) ArchiveManifest(ctx context.Context, p Principal, ids []string
 		seen[id] = true
 	}
 	var rows map[string]ReferenceSnapshot
-	err := s.repo.Transaction(ctx, func(tx Transaction) error { var e error; rows, e = tx.ReadReferences(ids); return e })
+	maxBytes := s.cfg.MaxArchiveBytes
+	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+		if admit {
+			policy, err := s.readOperationalPolicy(tx)
+			if err != nil {
+				return err
+			}
+			if len(ids) > policy.MaxArchiveFiles {
+				return ErrInput
+			}
+			maxBytes = policy.MaxArchiveBytes
+		}
+		var err error
+		rows, err = tx.ReadReferences(ids)
+		return err
+	})
 	if err != nil {
 		return ArchiveManifest{}, err
 	}
@@ -128,8 +147,8 @@ func (s *Service) ArchiveManifest(ctx context.Context, p Principal, ids []string
 		if e != nil {
 			return ArchiveManifest{}, e
 		}
-		if v.Size > s.cfg.MaxArchiveBytes-out.TotalSize {
-			return ArchiveManifest{}, withLimit(ErrArchiveTooLarge, s.cfg.MaxArchiveBytes)
+		if v.Size > maxBytes-out.TotalSize {
+			return ArchiveManifest{}, withLimit(ErrArchiveTooLarge, maxBytes)
 		}
 		name := v.Filename
 		if !validFilename(name) {
@@ -215,6 +234,30 @@ func SanitizeArchiveFilename(raw string) (string, error) {
 // Archive streams verified entries without retaining archive bytes. A single
 // transfer slot covers the entire package, including all entry downloads.
 func (s *Service) Archive(ctx context.Context, p Principal, ids []string, dst io.Writer) error {
+	return s.archive(ctx, p, ids, nil, dst)
+}
+
+// ArchiveSelection identifies an immutable entry in a package already admitted by
+// the business service. This proof is supplied by trusted Go callers.
+type ArchiveSelection struct {
+	ReferenceID, VersionID, SHA256 string
+	Size                           int64
+}
+
+// ArchiveAccepted streams a persisted business selection using its existing
+// admission. Current authorization and deployment ceilings still apply.
+func (s *Service) ArchiveAccepted(ctx context.Context, p Principal, accepted []ArchiveSelection, dst io.Writer) error {
+	if len(accepted) < 1 || len(accepted) > s.cfg.MaxArchiveFiles {
+		return ErrInput
+	}
+	ids := make([]string, len(accepted))
+	for i, item := range accepted {
+		ids[i] = item.ReferenceID
+	}
+	return s.archive(ctx, p, ids, accepted, dst)
+}
+
+func (s *Service) archive(ctx context.Context, p Principal, ids []string, accepted []ArchiveSelection, dst io.Writer) error {
 	if dst == nil {
 		return ErrInput
 	}
@@ -223,9 +266,15 @@ func (s *Service) Archive(ctx context.Context, p Principal, ids []string, dst io
 		return e
 	}
 	defer done()
-	manifest, e := s.ArchiveManifest(ctx, p, ids)
+	manifest, e := s.archiveManifest(ctx, p, ids, accepted == nil)
 	if e != nil {
 		return e
+	}
+	for i, expected := range accepted {
+		entry := manifest.Entries[i]
+		if entry.VersionID != expected.VersionID || entry.SHA256 != expected.SHA256 || entry.Size != expected.Size {
+			return ErrConflict
+		}
 	}
 	digests := make([]string, 0, len(manifest.Entries))
 	seen := make(map[string]bool, len(manifest.Entries))
@@ -249,8 +298,8 @@ func (s *Service) writeArchive(ctx context.Context, p Principal, ids []string, m
 			return e
 		}
 	}
-	// Revocation during the package transfer prevents a valid complete archive.
-	if _, e := s.ArchiveManifest(ctx, p, ids); e != nil {
+	// Recheck live access before finalizing a package already admitted.
+	if _, e := s.archiveManifest(ctx, p, ids, false); e != nil {
 		return e
 	}
 	w, e := z.CreateHeader(&zip.FileHeader{Name: "manifest.json", Method: zip.Store})

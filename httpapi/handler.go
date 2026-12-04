@@ -208,6 +208,29 @@ func (h *handler) AppendUploadContent(w http.ResponseWriter, r *http.Request, id
 	out, e := h.s.AppendUpload(r.Context(), principalOf(r), id, params.IdempotencyKey, params.UploadOffset, r.Body)
 	h.respond(w, r, out, e)
 }
+func (h *handler) GetOperationalPolicy(w http.ResponseWriter, r *http.Request) {
+	if len(r.URL.Query()) != 0 {
+		h.respond(w, r, nil, media.ErrInput)
+		return
+	}
+	out, err := h.s.GetOperationalPolicy(r.Context(), principalOf(r))
+	h.respond(w, r, out, err)
+}
+
+func (h *handler) SetOperationalPolicy(w http.ResponseWriter, r *http.Request, params sdk.SetOperationalPolicyParams) {
+	var in struct {
+		Revision *int64 `json:"revision"`
+		media.OperationalLimits
+	}
+	if err := decode(r, &in); err != nil || in.Revision == nil || len(r.URL.Query()) != 0 {
+		h.respond(w, r, nil, media.ErrInput)
+		return
+	}
+	policy := media.OperationalPolicy{Revision: *in.Revision, OperationalLimits: in.OperationalLimits}
+	out, err := h.s.SetOperationalPolicy(r.Context(), principalOf(r), params.IdempotencyKey, policy)
+	h.respond(w, r, out, err)
+}
+
 func (h *handler) GetOperations(w http.ResponseWriter, r *http.Request, params sdk.GetOperationsParams) {
 	for name, values := range r.URL.Query() {
 		if len(values) != 1 || (name != "limit" && name != "failures_after") {

@@ -117,6 +117,11 @@
       "upload_policy_test.go#TestCurrentUploadPolicyBoundsFreshRequestsAndKeepsPendingUploads",
       "upload_policy_test.go#TestPendingReservationRespectsCurrentDeploymentCeiling"
     ],
+    "MEDIA-POLICY-01": [
+      "operational_policy_test.go#TestOperationalPolicyPersistsAuditsAndGatesOnlyNewUploads",
+      "operational_policy_test.go#TestOperationalArchivePolicyPreservesAcceptedPackages",
+      "operational_policy_test.go#TestHTTPOperationalPolicyRequiresRevisionAndRejectsReason"
+    ],
     "RET-13": [
       "reuse_test.go#TestSharedHandleCleanupRetentionPreservesHeldVersionAndOtherHandle"
     ],

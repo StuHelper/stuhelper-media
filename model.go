@@ -408,6 +408,8 @@ type ReferenceSnapshot struct {
 	Reference Reference
 }
 type Transaction interface {
+	ReadOperationalPolicy() (OperationalPolicy, error)
+	SaveOperationalPolicy(OperationalPolicy) error
 	ReadVersion(id string, byUpload bool) (File, Version, error)
 	ReadFile(string) (FileView, error)
 	ReadReferences([]string) (map[string]ReferenceSnapshot, error)

@@ -445,6 +445,51 @@ type JobTotals struct {
 	Running                 int64      `json:"running"`
 }
 
+// OperationalLimits defines model for OperationalLimits.
+type OperationalLimits struct {
+	// MaxArchiveBytes Total uncompressed bytes per newly admitted ZIP.
+	MaxArchiveBytes int64 `json:"max_archive_bytes"`
+
+	// MaxArchiveFiles File count per newly admitted ZIP.
+	MaxArchiveFiles int `json:"max_archive_files"`
+
+	// MaxFilesPerOwner Current logical files per account.
+	MaxFilesPerOwner int `json:"max_files_per_owner"`
+
+	// MaxOpenUploads Concurrent unfinished uploads per account.
+	MaxOpenUploads int `json:"max_open_uploads"`
+
+	// MaxVersions Cumulative immutable versions per logical file.
+	MaxVersions int `json:"max_versions"`
+}
+
+// OperationalPolicy defines model for OperationalPolicy.
+type OperationalPolicy struct {
+	// MaxArchiveBytes Total uncompressed bytes per newly admitted ZIP.
+	MaxArchiveBytes int64 `json:"max_archive_bytes"`
+
+	// MaxArchiveFiles File count per newly admitted ZIP.
+	MaxArchiveFiles int `json:"max_archive_files"`
+
+	// MaxFilesPerOwner Current logical files per account.
+	MaxFilesPerOwner int `json:"max_files_per_owner"`
+
+	// MaxOpenUploads Concurrent unfinished uploads per account.
+	MaxOpenUploads int `json:"max_open_uploads"`
+
+	// MaxVersions Cumulative immutable versions per logical file.
+	MaxVersions int `json:"max_versions"`
+
+	// Revision Current policy revision. A write increments this value.
+	Revision int64 `json:"revision"`
+}
+
+// OperationalPolicyView defines model for OperationalPolicyView.
+type OperationalPolicyView struct {
+	Limits OperationalLimits `json:"limits"`
+	Policy OperationalPolicy `json:"policy"`
+}
+
 // Operations defines model for Operations.
 type Operations struct {
 	Failures           []JobFailure `json:"failures"`
@@ -657,6 +702,11 @@ type RetryableFailure = Problem
 // SanitizedFailure defines model for SanitizedFailure.
 type SanitizedFailure = Problem
 
+// SetOperationalPolicyParams defines parameters for SetOperationalPolicy.
+type SetOperationalPolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ListFilesParams defines parameters for ListFiles.
 type ListFilesParams struct {
 	Limit   *int          `form:"limit,omitempty" json:"limit,omitempty"`
@@ -766,6 +816,9 @@ type RejectVersionParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// SetOperationalPolicyJSONRequestBody defines body for SetOperationalPolicy for application/json ContentType.
+type SetOperationalPolicyJSONRequestBody = OperationalPolicy
+
 // DownloadArchiveJSONRequestBody defines body for DownloadArchive for application/json ContentType.
 type DownloadArchiveJSONRequestBody = ArchiveRequest
 
@@ -867,20 +920,45 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetOperationalPolicy performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
+	//
+	// Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
+	GetOperationalPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetOperationalPolicyWithBody performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+	SetOperationalPolicyWithBody(ctx context.Context, params *SetOperationalPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetOperationalPolicy performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+	SetOperationalPolicy(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DownloadArchiveWithBody performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	DownloadArchiveWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DownloadArchive performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request.
 	// Takes a body of the `application/json` content type.
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	DownloadArchive(ctx context.Context, body DownloadArchiveJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ArchiveManifestWithBody performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	ArchiveManifestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ArchiveManifest performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request.
 	// Takes a body of the `application/json` content type.
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	ArchiveManifest(ctx context.Context, body ArchiveManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListFiles performs a GET /api/v1/media/files (the `ListFiles` operationId) request.
@@ -928,7 +1006,7 @@ type ClientInterface interface {
 
 	// ListProfiles performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 	//
-	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
+	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
 	ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetUploadIntake performs a GET /api/v1/media/profiles/{purpose}/intake (the `GetUploadIntake` operationId) request.
@@ -959,13 +1037,13 @@ type ClientInterface interface {
 	// CreateUploadWithBody performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+	// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	CreateUploadWithBody(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateUpload performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+	// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	CreateUpload(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CancelUpload performs a DELETE /api/v1/media/uploads/{id} (the `CancelUpload` operationId) request.
@@ -1010,8 +1088,57 @@ type ClientInterface interface {
 	DownloadReviewContent(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
+// GetOperationalPolicy performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
+//
+// Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
+func (c *Client) GetOperationalPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOperationalPolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetOperationalPolicyWithBody performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+func (c *Client) SetOperationalPolicyWithBody(ctx context.Context, params *SetOperationalPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetOperationalPolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetOperationalPolicy performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+func (c *Client) SetOperationalPolicy(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetOperationalPolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // DownloadArchiveWithBody performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 // with any type of body and a specified content type.
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 func (c *Client) DownloadArchiveWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDownloadArchiveRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -1026,6 +1153,8 @@ func (c *Client) DownloadArchiveWithBody(ctx context.Context, contentType string
 
 // DownloadArchive performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request.
 // Takes a body of the `application/json` content type.
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 func (c *Client) DownloadArchive(ctx context.Context, body DownloadArchiveJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDownloadArchiveRequest(c.Server, body)
 	if err != nil {
@@ -1040,6 +1169,8 @@ func (c *Client) DownloadArchive(ctx context.Context, body DownloadArchiveJSONRe
 
 // ArchiveManifestWithBody performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request,
 // with any type of body and a specified content type.
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 func (c *Client) ArchiveManifestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewArchiveManifestRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -1054,6 +1185,8 @@ func (c *Client) ArchiveManifestWithBody(ctx context.Context, contentType string
 
 // ArchiveManifest performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request.
 // Takes a body of the `application/json` content type.
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 func (c *Client) ArchiveManifest(ctx context.Context, body ArchiveManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewArchiveManifestRequest(c.Server, body)
 	if err != nil {
@@ -1221,7 +1354,7 @@ func (c *Client) PruneHistory(ctx context.Context, body PruneHistoryJSONRequestB
 
 // ListProfiles performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 //
-// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
+// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
 func (c *Client) ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListProfilesRequest(c.Server)
 	if err != nil {
@@ -1332,7 +1465,7 @@ func (c *Client) ListPendingProfileAvatarReviews(ctx context.Context, params *Li
 // CreateUploadWithBody performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 // with any type of body and a specified content type.
 //
-// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 func (c *Client) CreateUploadWithBody(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUploadRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
@@ -1348,7 +1481,7 @@ func (c *Client) CreateUploadWithBody(ctx context.Context, params *CreateUploadP
 // CreateUpload performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 func (c *Client) CreateUpload(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUploadRequest(c.Server, params, body)
 	if err != nil {
@@ -1510,6 +1643,86 @@ func (c *Client) DownloadReviewContent(ctx context.Context, id string, reqEditor
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewGetOperationalPolicyRequest constructs an http.Request for the GetOperationalPolicy method
+func NewGetOperationalPolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/admin/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetOperationalPolicyRequest calls the generic SetOperationalPolicy builder with application/json body
+func NewSetOperationalPolicyRequest(server string, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetOperationalPolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewSetOperationalPolicyRequestWithBody constructs an http.Request for the SetOperationalPolicy method, with any body, and a specified content type
+func NewSetOperationalPolicyRequestWithBody(server string, params *SetOperationalPolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/admin/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
 }
 
 // NewDownloadArchiveRequest calls the generic DownloadArchive builder with application/json body
@@ -2974,24 +3187,53 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// GetOperationalPolicyWithResponse performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
+	//
+	// Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetOperationalPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOperationalPolicyResponse, error)
+
+	// SetOperationalPolicyWithBodyWithResponse performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetOperationalPolicyWithBodyWithResponse(ctx context.Context, params *SetOperationalPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetOperationalPolicyResponse, error)
+
+	// SetOperationalPolicyWithResponse performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+	SetOperationalPolicyWithResponse(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOperationalPolicyResponse, error)
+
 	// DownloadArchiveWithBodyWithResponse performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DownloadArchiveWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DownloadArchiveResponse, error)
 
 	// DownloadArchiveWithResponse performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	DownloadArchiveWithResponse(ctx context.Context, body DownloadArchiveJSONRequestBody, reqEditors ...RequestEditorFn) (*DownloadArchiveResponse, error)
 
 	// ArchiveManifestWithBodyWithResponse performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ArchiveManifestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ArchiveManifestResponse, error)
 
 	// ArchiveManifestWithResponse performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Uses current archive limits at admission. Current access to each reference is required.
 	ArchiveManifestWithResponse(ctx context.Context, body ArchiveManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveManifestResponse, error)
 
 	// ListFilesWithResponse performs a GET /api/v1/media/files (the `ListFiles` operationId) request.
@@ -3053,7 +3295,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListProfilesWithResponse performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 	//
-	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
+	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error)
@@ -3100,7 +3342,7 @@ type ClientWithResponsesInterface interface {
 	// CreateUploadWithBodyWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+	// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateUploadWithBodyWithResponse(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error)
@@ -3108,7 +3350,7 @@ type ClientWithResponsesInterface interface {
 	// CreateUploadWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+	// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 	CreateUploadWithResponse(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error)
 
 	// CancelUploadWithResponse performs a DELETE /api/v1/media/uploads/{id} (the `CancelUpload` operationId) request.
@@ -3169,6 +3411,172 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DownloadReviewContentWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DownloadReviewContentResponse, error)
+}
+
+// GetOperationalPolicyResponse503Headers the declared response headers of an HTTP 503 response for GetOperationalPolicy
+type GetOperationalPolicyResponse503Headers struct {
+	RetryAfter *string
+}
+
+type GetOperationalPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OperationalPolicyView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *GetOperationalPolicyResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOperationalPolicyResponse) GetJSON200() *OperationalPolicyView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetOperationalPolicyResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetOperationalPolicyResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetOperationalPolicyResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetOperationalPolicyResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOperationalPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOperationalPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOperationalPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOperationalPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SetOperationalPolicyResponse503Headers the declared response headers of an HTTP 503 response for SetOperationalPolicy
+type SetOperationalPolicyResponse503Headers struct {
+	RetryAfter *string
+}
+
+type SetOperationalPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OperationalPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *SetOperationalPolicyResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON200() *OperationalPolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON413() *SanitizedFailure {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SetOperationalPolicyResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SetOperationalPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetOperationalPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetOperationalPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetOperationalPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 // DownloadArchiveResponse429Headers the declared response headers of an HTTP 429 response for DownloadArchive
@@ -6204,8 +6612,49 @@ func (r DownloadReviewContentResponse) ContentType() string {
 	return ""
 }
 
+// GetOperationalPolicyWithResponse performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
+//
+// Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetOperationalPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOperationalPolicyResponse, error) {
+	rsp, err := c.GetOperationalPolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOperationalPolicyResponse(rsp)
+}
+
+// SetOperationalPolicyWithBodyWithResponse performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetOperationalPolicyWithBodyWithResponse(ctx context.Context, params *SetOperationalPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetOperationalPolicyResponse, error) {
+	rsp, err := c.SetOperationalPolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetOperationalPolicyResponse(rsp)
+}
+
+// SetOperationalPolicyWithResponse performs a PUT /api/v1/media/admin/policy (the `SetOperationalPolicy` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
+func (c *ClientWithResponses) SetOperationalPolicyWithResponse(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOperationalPolicyResponse, error) {
+	rsp, err := c.SetOperationalPolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetOperationalPolicyResponse(rsp)
+}
+
 // DownloadArchiveWithBodyWithResponse performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 // with any type of body and a specified content type.
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) DownloadArchiveWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DownloadArchiveResponse, error) {
@@ -6218,6 +6667,8 @@ func (c *ClientWithResponses) DownloadArchiveWithBodyWithResponse(ctx context.Co
 
 // DownloadArchiveWithResponse performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 func (c *ClientWithResponses) DownloadArchiveWithResponse(ctx context.Context, body DownloadArchiveJSONRequestBody, reqEditors ...RequestEditorFn) (*DownloadArchiveResponse, error) {
 	rsp, err := c.DownloadArchive(ctx, body, reqEditors...)
 	if err != nil {
@@ -6228,6 +6679,8 @@ func (c *ClientWithResponses) DownloadArchiveWithResponse(ctx context.Context, b
 
 // ArchiveManifestWithBodyWithResponse performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request,
 // with any type of body and a specified content type.
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ArchiveManifestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ArchiveManifestResponse, error) {
@@ -6240,6 +6693,8 @@ func (c *ClientWithResponses) ArchiveManifestWithBodyWithResponse(ctx context.Co
 
 // ArchiveManifestWithResponse performs a POST /api/v1/media/archives/manifest (the `ArchiveManifest` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Uses current archive limits at admission. Current access to each reference is required.
 func (c *ClientWithResponses) ArchiveManifestWithResponse(ctx context.Context, body ArchiveManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveManifestResponse, error) {
 	rsp, err := c.ArchiveManifest(ctx, body, reqEditors...)
 	if err != nil {
@@ -6373,7 +6828,7 @@ func (c *ClientWithResponses) PruneHistoryWithResponse(ctx context.Context, body
 
 // ListProfilesWithResponse performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 //
-// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.
+// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error) {
@@ -6468,7 +6923,7 @@ func (c *ClientWithResponses) ListPendingProfileAvatarReviewsWithResponse(ctx co
 // CreateUploadWithBodyWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request,
 // with any type of body and a specified content type.
 //
-// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateUploadWithBodyWithResponse(ctx context.Context, params *CreateUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error) {
@@ -6482,7 +6937,7 @@ func (c *ClientWithResponses) CreateUploadWithBodyWithResponse(ctx context.Conte
 // CreateUploadWithResponse performs a POST /api/v1/media/uploads (the `CreateUpload` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
+// A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.
 func (c *ClientWithResponses) CreateUploadWithResponse(ctx context.Context, params *CreateUploadParams, body CreateUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUploadResponse, error) {
 	rsp, err := c.CreateUpload(ctx, params, body, reqEditors...)
 	if err != nil {
@@ -6614,6 +7069,154 @@ func (c *ClientWithResponses) DownloadReviewContentWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseDownloadReviewContentResponse(rsp)
+}
+
+// ParseGetOperationalPolicyResponse parses an HTTP response from a GetOperationalPolicyWithResponse call
+func ParseGetOperationalPolicyResponse(rsp *http.Response) (*GetOperationalPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOperationalPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OperationalPolicyView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers GetOperationalPolicyResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSetOperationalPolicyResponse parses an HTTP response from a SetOperationalPolicyWithResponse call
+func ParseSetOperationalPolicyResponse(rsp *http.Response) (*SetOperationalPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetOperationalPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OperationalPolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers SetOperationalPolicyResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
 }
 
 // ParseDownloadArchiveResponse parses an HTTP response from a DownloadArchiveWithResponse call
@@ -9445,6 +10048,12 @@ func ParseDownloadReviewContentResponse(rsp *http.Response) (*DownloadReviewCont
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /api/v1/media/admin/policy)
+	GetOperationalPolicy(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/v1/media/admin/policy)
+	SetOperationalPolicy(w http.ResponseWriter, r *http.Request, params SetOperationalPolicyParams)
+
 	// (POST /api/v1/media/archives/content)
 	DownloadArchive(w http.ResponseWriter, r *http.Request)
 
@@ -9535,6 +10144,65 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetOperationalPolicy operation middleware
+func (siw *ServerInterfaceWrapper) GetOperationalPolicy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOperationalPolicy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetOperationalPolicy operation middleware
+func (siw *ServerInterfaceWrapper) SetOperationalPolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetOperationalPolicyParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetOperationalPolicy(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // DownloadArchive operation middleware
 func (siw *ServerInterfaceWrapper) DownloadArchive(w http.ResponseWriter, r *http.Request) {
@@ -10874,6 +11542,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/admin/policy", wrapper.GetOperationalPolicy)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/media/admin/policy", wrapper.SetOperationalPolicy)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/archives/content", wrapper.DownloadArchive)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/archives/manifest", wrapper.ArchiveManifest)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/files", wrapper.ListFiles)

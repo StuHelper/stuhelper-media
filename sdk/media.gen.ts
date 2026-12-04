@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/media/admin/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability. */
+        get: operations["GetOperationalPolicy"];
+        /** @description Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability. */
+        put: operations["SetOperationalPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/profiles": {
         parameters: {
             query?: never;
@@ -11,7 +29,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. */
+        /** @description Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy. */
         get: operations["ListProfiles"];
         put?: never;
         post?: never;
@@ -30,7 +48,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits. */
+        /** @description A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits. */
         post: operations["CreateUpload"];
         delete?: never;
         options?: never;
@@ -257,6 +275,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Uses current archive limits at admission. Current access to each reference is required. */
         post: operations["ArchiveManifest"];
         delete?: never;
         options?: never;
@@ -273,6 +292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Uses current archive limits at admission. Current access to each reference is required. */
         post: operations["DownloadArchive"];
         delete?: never;
         options?: never;
@@ -612,6 +632,45 @@ export interface components {
             /** Format: int64 */
             deleted_events: number;
         };
+        OperationalLimits: {
+            /** @description Concurrent unfinished uploads per account. */
+            max_open_uploads: number;
+            /** @description Current logical files per account. */
+            max_files_per_owner: number;
+            /** @description Cumulative immutable versions per logical file. */
+            max_versions: number;
+            /** @description File count per newly admitted ZIP. */
+            max_archive_files: number;
+            /**
+             * Format: int64
+             * @description Total uncompressed bytes per newly admitted ZIP.
+             */
+            max_archive_bytes: number;
+        };
+        OperationalPolicy: {
+            /**
+             * Format: int64
+             * @description Current policy revision. A write increments this value.
+             */
+            revision: number;
+            /** @description Concurrent unfinished uploads per account. */
+            max_open_uploads: number;
+            /** @description Current logical files per account. */
+            max_files_per_owner: number;
+            /** @description Cumulative immutable versions per logical file. */
+            max_versions: number;
+            /** @description File count per newly admitted ZIP. */
+            max_archive_files: number;
+            /**
+             * Format: int64
+             * @description Total uncompressed bytes per newly admitted ZIP.
+             */
+            max_archive_bytes: number;
+        };
+        OperationalPolicyView: {
+            policy: components["schemas"]["OperationalPolicy"];
+            limits: components["schemas"]["OperationalLimits"];
+        };
         UploadIntake: {
             /** @enum {string} */
             mode: "bhpan" | "mixed" | "cos_only" | "paused";
@@ -664,6 +723,70 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    GetOperationalPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current policy and deployment ceilings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationalPolicyView"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
+        };
+    };
+    SetOperationalPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperationalPolicy"];
+            };
+        };
+        responses: {
+            /** @description Current policy and revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationalPolicy"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
+            /** @description Stale revision or idempotency key conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
+        };
+    };
     ListProfiles: {
         parameters: {
             query?: never;
