@@ -326,6 +326,14 @@ func (t *transaction) Counts(p media.Principal) (files, open int, err error) {
 	err = t.tx.QueryRowContext(t.ctx, `SELECT (SELECT count(*) FROM media.files WHERE owner_key=$1 AND NOT(data @> '{"retired":true}')),(SELECT count(*) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE f.owner_key=$1 AND (v.state IN ('created','uploading') OR (v.state='verifying' AND COALESCE(v.data->>'avatar_screening_outcome','')<>'pending')))`, owner(p)).Scan(&files, &open)
 	return files, open, safe(err)
 }
+func (t *transaction) ReadOperationalPolicy() (media.OperationalPolicy, error) {
+	return read[media.OperationalPolicy](t, `SELECT data FROM media.operational_policy_revisions ORDER BY revision DESC LIMIT 1`)
+}
+
+func (t *transaction) SaveOperationalPolicy(policy media.OperationalPolicy) error {
+	return t.save(`INSERT INTO media.operational_policy_revisions(revision,data) VALUES($1,$2)`, policy, policy.Revision)
+}
+
 func (t *transaction) Replay(k string, now time.Time) (media.Replay, error) {
 	return read[media.Replay](t, `SELECT data FROM media.replays WHERE key=$1 AND expires_at>$2`, k, now)
 }
@@ -477,10 +485,12 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 	if e != nil || super || createDB || createRole || ownerSchema || storageAccess {
 		return media.ErrDenied
 	}
-	var readAudit, writeAudit, changeAudit bool
-	e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege('media.audit','SELECT'),has_table_privilege('media.audit','INSERT'),has_table_privilege('media.audit','UPDATE,DELETE,TRUNCATE')`).Scan(&readAudit, &writeAudit, &changeAudit)
-	if e != nil || !readAudit || !writeAudit || changeAudit {
-		return media.ErrDenied
+	for _, table := range []string{"media.audit", "media.operational_policy_revisions"} {
+		var read, append, change bool
+		e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege($1,'SELECT'),has_table_privilege($1,'INSERT'),has_table_privilege($1,'UPDATE,DELETE,TRUNCATE')`, table).Scan(&read, &append, &change)
+		if e != nil || !read || !append || change {
+			return media.ErrDenied
+		}
 	}
 	return nil
 }

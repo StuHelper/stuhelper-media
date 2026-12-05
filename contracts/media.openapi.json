@@ -11,10 +11,103 @@
     }
   ],
   "paths": {
+    "/api/v1/media/admin/policy": {
+      "get": {
+        "operationId": "GetOperationalPolicy",
+        "description": "Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.",
+        "responses": {
+          "200": {
+            "description": "Current policy and deployment ceilings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalPolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      },
+      "put": {
+        "operationId": "SetOperationalPolicy",
+        "description": "Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationalPolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current policy and revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "description": "Stale revision or idempotency key conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
     "/api/v1/media/profiles": {
       "get": {
         "operationId": "ListProfiles",
-        "description": "Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile.",
+        "description": "Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.",
         "responses": {
           "200": {
             "description": "Authorized upload purposes and package limits for the current user without internal storage classifications.",
@@ -122,7 +215,7 @@
     "/api/v1/media/uploads": {
       "post": {
         "operationId": "CreateUpload",
-        "description": "A new upload reservation must meet the current purpose and business limits for content type and size. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.",
+        "description": "A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.",
         "parameters": [
           {
             "in": "header",
@@ -1720,6 +1813,7 @@
     "/api/v1/media/archives/manifest": {
       "post": {
         "operationId": "ArchiveManifest",
+        "description": "Uses current archive limits at admission. Current access to each reference is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1795,6 +1889,7 @@
     "/api/v1/media/archives/content": {
       "post": {
         "operationId": "DownloadArchive",
+        "description": "Uses current archive limits at admission. Current access to each reference is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3391,6 +3486,118 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "OperationalLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_open_uploads",
+          "max_files_per_owner",
+          "max_versions",
+          "max_archive_files",
+          "max_archive_bytes"
+        ],
+        "properties": {
+          "max_open_uploads": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Concurrent unfinished uploads per account."
+          },
+          "max_files_per_owner": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Current logical files per account."
+          },
+          "max_versions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Cumulative immutable versions per logical file."
+          },
+          "max_archive_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "File count per newly admitted ZIP."
+          },
+          "max_archive_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824,
+            "description": "Total uncompressed bytes per newly admitted ZIP."
+          }
+        }
+      },
+      "OperationalPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "max_open_uploads",
+          "max_files_per_owner",
+          "max_versions",
+          "max_archive_files",
+          "max_archive_bytes"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Current policy revision. A write increments this value."
+          },
+          "max_open_uploads": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Concurrent unfinished uploads per account."
+          },
+          "max_files_per_owner": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Current logical files per account."
+          },
+          "max_versions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Cumulative immutable versions per logical file."
+          },
+          "max_archive_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "File count per newly admitted ZIP."
+          },
+          "max_archive_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824,
+            "description": "Total uncompressed bytes per newly admitted ZIP."
+          }
+        }
+      },
+      "OperationalPolicyView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy",
+          "limits"
+        ],
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/OperationalPolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/OperationalLimits"
           }
         }
       },

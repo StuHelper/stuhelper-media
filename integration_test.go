@@ -46,6 +46,9 @@ func (p *policy) Authorize(_ context.Context, actor media.Principal, action stri
 	if p.denied[action] || actor != user && actor != system {
 		return media.ErrDenied
 	}
+	if action == "media.policy.manage" && actor == user {
+		return nil
+	}
 	if action == "media.maintenance" {
 		if actor != system {
 			return media.ErrDenied
@@ -181,7 +184,7 @@ func newFixture(t *testing.T) *fixture {
 	_, e = admin.Exec(mp.Schema + sp.Schema)
 	must(t, e)
 	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
- GRANT USAGE ON SCHEMA media TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA media TO %s; REVOKE UPDATE,DELETE ON media.audit FROM %s;
+ GRANT USAGE ON SCHEMA media TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA media TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON media.audit,media.operational_policy_revisions FROM %s;
  GRANT USAGE ON SCHEMA storage TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit FROM %s;
  REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %s;
  REVOKE ALL ON SCHEMA public FROM PUBLIC;`, mediaRole, storageRole, mediaRole, mediaRole, mediaRole, storageRole, storageRole, storageRole, storageRole))

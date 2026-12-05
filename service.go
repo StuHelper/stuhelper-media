@@ -366,21 +366,25 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 		if err := limits.validate(r); err != nil {
 			return nil, err
 		}
+		policy, e := s.readOperationalPolicy(tx)
+		if e != nil {
+			return nil, e
+		}
 		files, open, e := tx.Counts(p)
 		if e != nil {
 			return nil, e
 		}
-		if open >= s.cfg.MaxOpenUploads {
-			return nil, withLimit(ErrOpenUploadsLimit, int64(s.cfg.MaxOpenUploads))
+		if open >= policy.MaxOpenUploads {
+			return nil, withLimit(ErrOpenUploadsLimit, int64(policy.MaxOpenUploads))
 		}
-		if r.FileID == "" && files >= s.cfg.MaxFilesPerOwner {
-			return nil, withLimit(ErrFileLimit, int64(s.cfg.MaxFilesPerOwner))
+		if r.FileID == "" && files >= policy.MaxFilesPerOwner {
+			return nil, withLimit(ErrFileLimit, int64(policy.MaxFilesPerOwner))
 		}
 		if r.FileID == "" {
 			f = File{ID: newID(), Owner: p, Purpose: r.Purpose, Revision: 1, CreatedAt: s.now().UTC().Truncate(time.Microsecond)}
 		}
-		if f.NextVersion >= s.cfg.MaxVersions {
-			return nil, withLimit(ErrVersionLimit, int64(s.cfg.MaxVersions))
+		if f.NextVersion >= policy.MaxVersions {
+			return nil, withLimit(ErrVersionLimit, int64(policy.MaxVersions))
 		}
 		f.NextVersion++
 		f.Revision++
@@ -484,8 +488,6 @@ func (s *Service) ListProfiles(ctx context.Context, p Principal) (ProfileCatalog
 	out := ProfileCatalog{
 		Profiles:         []ProfileSummary{},
 		UploadTTLSeconds: int64(s.cfg.UploadTTL / time.Second),
-		MaxArchiveFiles:  s.cfg.MaxArchiveFiles,
-		MaxArchiveBytes:  s.cfg.MaxArchiveBytes,
 	}
 	if !p.Valid() {
 		return out, ErrDenied
@@ -495,6 +497,12 @@ func (s *Service) ListProfiles(ctx context.Context, p Principal) (ProfileCatalog
 		return ProfileCatalog{}, err
 	}
 	defer done()
+	policy, err := s.currentOperationalPolicy(ctx)
+	if err != nil {
+		return ProfileCatalog{}, err
+	}
+	out.MaxArchiveFiles = policy.MaxArchiveFiles
+	out.MaxArchiveBytes = policy.MaxArchiveBytes
 	names := make([]string, 0, len(s.cfg.Profiles))
 	for name := range s.cfg.Profiles {
 		names = append(names, name)
