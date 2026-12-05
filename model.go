@@ -409,6 +409,8 @@ type ReferenceSnapshot struct {
 	Reference Reference
 }
 type Transaction interface {
+	ReadPurposePolicy(string) (PurposePolicy, error)
+	SavePurposePolicy(string, PurposePolicy) error
 	ReadLifecyclePolicy() (LifecyclePolicy, error)
 	SaveLifecyclePolicy(LifecyclePolicy) error
 	ReadOperationalPolicy() (OperationalPolicy, error)

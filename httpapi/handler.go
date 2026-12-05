@@ -208,6 +208,29 @@ func (h *handler) AppendUploadContent(w http.ResponseWriter, r *http.Request, id
 	out, e := h.s.AppendUpload(r.Context(), principalOf(r), id, params.IdempotencyKey, params.UploadOffset, r.Body)
 	h.respond(w, r, out, e)
 }
+func (h *handler) ListPurposePolicies(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		h.respond(w, r, nil, media.ErrInput)
+		return
+	}
+	out, err := h.s.ListPurposePolicies(r.Context(), principalOf(r))
+	h.respond(w, r, out, err)
+}
+
+func (h *handler) SetPurposePolicy(w http.ResponseWriter, r *http.Request, purpose string, params sdk.SetPurposePolicyParams) {
+	var in struct {
+		Revision *int64 `json:"revision"`
+		media.PurposeUploadLimits
+	}
+	if err := decode(r, &in); err != nil || in.Revision == nil || r.URL.RawQuery != "" {
+		h.respond(w, r, nil, media.ErrInput)
+		return
+	}
+	policy := media.PurposePolicy{Revision: *in.Revision, PurposeUploadLimits: in.PurposeUploadLimits}
+	out, err := h.s.SetPurposePolicy(r.Context(), principalOf(r), purpose, params.IdempotencyKey, policy)
+	h.respond(w, r, out, err)
+}
+
 func (h *handler) GetLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 	if len(r.URL.Query()) != 0 {
 		h.respond(w, r, nil, media.ErrInput)

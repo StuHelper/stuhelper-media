@@ -2638,6 +2638,112 @@
           }
         ]
       }
+    },
+    "/api/v1/media/admin/upload-purposes": {
+      "get": {
+        "operationId": "listPurposePolicies",
+        "description": "Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values.",
+        "responses": {
+          "200": {
+            "description": "Current policy and deployment ceilings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurposePolicyViewList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/admin/upload-purposes/{purpose}": {
+      "put": {
+        "operationId": "setPurposePolicy",
+        "description": "Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurposePolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current policy and revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurposePolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "description": "Stale revision or idempotency key conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3794,6 +3900,113 @@
           "next_cursor": {
             "type": "string",
             "description": "Continuation cursor. Omitted when there is no next page."
+          }
+        }
+      },
+      "PurposeUploadLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowed_types",
+          "max_size"
+        ],
+        "properties": {
+          "allowed_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "max_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824
+          }
+        }
+      },
+      "PurposePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "allowed_types",
+          "max_size"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "allowed_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "max_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824
+          }
+        }
+      },
+      "PurposePolicyView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "purpose",
+          "module",
+          "policy",
+          "limits"
+        ],
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "module": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PurposePolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/PurposeUploadLimits"
+          }
+        }
+      },
+      "PurposePolicyViewList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/PurposePolicyView"
+            }
           }
         }
       }

@@ -329,6 +329,15 @@ func (t *transaction) Counts(p media.Principal) (files, open int, err error) {
 	err = t.tx.QueryRowContext(t.ctx, `SELECT (SELECT count(*) FROM media.files WHERE owner_key=$1 AND NOT(data @> '{"retired":true}')),(SELECT count(*) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE f.owner_key=$1 AND (v.state IN ('created','uploading') OR (v.state='verifying' AND COALESCE(v.data->>'avatar_screening_outcome','')<>'pending')))`, owner(p)).Scan(&files, &open)
 	return files, open, safe(err)
 }
+func (t *transaction) ReadPurposePolicy(purpose string) (media.PurposePolicy, error) {
+	return read[media.PurposePolicy](t, `SELECT data FROM media.upload_purpose_policy_revisions
+		WHERE purpose=$1 ORDER BY revision DESC LIMIT 1`, purpose)
+}
+
+func (t *transaction) SavePurposePolicy(purpose string, policy media.PurposePolicy) error {
+	return t.save(`INSERT INTO media.upload_purpose_policy_revisions(purpose,revision,data) VALUES($1,$2,$3)`, policy, purpose, policy.Revision)
+}
+
 func (t *transaction) ReadLifecyclePolicy() (media.LifecyclePolicy, error) {
 	return read[media.LifecyclePolicy](t, `SELECT data FROM media.lifecycle_policy_revisions ORDER BY revision DESC LIMIT 1`)
 }
@@ -496,7 +505,7 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 	if e != nil || super || createDB || createRole || ownerSchema || storageAccess {
 		return media.ErrDenied
 	}
-	for _, table := range []string{"media.audit", "media.operational_policy_revisions", "media.lifecycle_policy_revisions"} {
+	for _, table := range []string{"media.audit", "media.operational_policy_revisions", "media.lifecycle_policy_revisions", "media.upload_purpose_policy_revisions"} {
 		var read, append, change bool
 		e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege($1,'SELECT'),has_table_privilege($1,'INSERT'),has_table_privilege($1,'UPDATE,DELETE,TRUNCATE')`, table).Scan(&read, &append, &change)
 		if e != nil || !read || !append || change {

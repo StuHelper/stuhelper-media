@@ -320,8 +320,8 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 			}
 		}
 		return s.authorize(ctx, p, "media.uploads.create", Access{FileID: r.FileID, Purpose: r.Purpose, Owner: p, Protection: profile.Quarantine})
-	}, func(Transaction) (any, error) {
-		if err := s.validateUploadLimits(ctx, r, profile); err != nil {
+	}, func(tx Transaction) (any, error) {
+		if err := s.validateUploadLimits(ctx, tx, r, profile); err != nil {
 			return nil, err
 		}
 		return newID(), nil
@@ -530,7 +530,10 @@ func (s *Service) ListProfiles(ctx context.Context, p Principal) (ProfileCatalog
 		if e != nil {
 			return ProfileCatalog{}, e
 		}
-		limits, err := s.effectiveUploadLimits(ctx, name, prof)
+		limits, err := s.effectiveUploadLimits(ctx, nil, name, prof)
+		if errors.Is(err, ErrDenied) {
+			continue
+		}
 		if err != nil {
 			return ProfileCatalog{}, err
 		}
@@ -559,7 +562,7 @@ func (s *Service) UploadIntake(ctx context.Context, p Principal, purpose string,
 	if err := s.authorize(ctx, p, "media.uploads.create", Access{Purpose: purpose, Owner: p, Protection: profile.Quarantine}); err != nil {
 		return UploadIntake{}, err
 	}
-	limits, err := s.effectiveUploadLimits(ctx, purpose, profile)
+	limits, err := s.effectiveUploadLimits(ctx, nil, purpose, profile)
 	if err != nil {
 		return UploadIntake{}, err
 	}

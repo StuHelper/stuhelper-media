@@ -578,6 +578,32 @@ type PruneResult struct {
 	DeletedReplays int64 `json:"deleted_replays"`
 }
 
+// PurposePolicy defines model for PurposePolicy.
+type PurposePolicy struct {
+	AllowedTypes []string `json:"allowed_types"`
+	MaxSize      int64    `json:"max_size"`
+	Revision     int64    `json:"revision"`
+}
+
+// PurposePolicyView defines model for PurposePolicyView.
+type PurposePolicyView struct {
+	Limits  PurposeUploadLimits `json:"limits"`
+	Module  string              `json:"module"`
+	Policy  PurposePolicy       `json:"policy"`
+	Purpose string              `json:"purpose"`
+}
+
+// PurposePolicyViewList defines model for PurposePolicyViewList.
+type PurposePolicyViewList struct {
+	Items []PurposePolicyView `json:"items"`
+}
+
+// PurposeUploadLimits defines model for PurposeUploadLimits.
+type PurposeUploadLimits struct {
+	AllowedTypes []string `json:"allowed_types"`
+	MaxSize      int64    `json:"max_size"`
+}
+
 // Reference defines model for Reference.
 type Reference struct {
 	FileId     string         `json:"file_id"`
@@ -727,6 +753,11 @@ type SetOperationalPolicyParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// SetPurposePolicyParams defines parameters for SetPurposePolicy.
+type SetPurposePolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ListFilesParams defines parameters for ListFiles.
 type ListFilesParams struct {
 	Limit   *int          `form:"limit,omitempty" json:"limit,omitempty"`
@@ -841,6 +872,9 @@ type SetLifecyclePolicyJSONRequestBody = LifecyclePolicy
 
 // SetOperationalPolicyJSONRequestBody defines body for SetOperationalPolicy for application/json ContentType.
 type SetOperationalPolicyJSONRequestBody = OperationalPolicy
+
+// SetPurposePolicyJSONRequestBody defines body for SetPurposePolicy for application/json ContentType.
+type SetPurposePolicyJSONRequestBody = PurposePolicy
 
 // DownloadArchiveJSONRequestBody defines body for DownloadArchive for application/json ContentType.
 type DownloadArchiveJSONRequestBody = ArchiveRequest
@@ -976,6 +1010,23 @@ type ClientInterface interface {
 	//
 	// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
 	SetOperationalPolicy(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListPurposePolicies performs a GET /api/v1/media/admin/upload-purposes (the `ListPurposePolicies` operationId) request.
+	//
+	// Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values.
+	ListPurposePolicies(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetPurposePolicyWithBody performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+	SetPurposePolicyWithBody(ctx context.Context, purpose string, params *SetPurposePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetPurposePolicy performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+	SetPurposePolicy(ctx context.Context, purpose string, params *SetPurposePolicyParams, body SetPurposePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DownloadArchiveWithBody performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 	// with any type of body and a specified content type.
@@ -1212,6 +1263,53 @@ func (c *Client) SetOperationalPolicyWithBody(ctx context.Context, params *SetOp
 // Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
 func (c *Client) SetOperationalPolicy(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetOperationalPolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListPurposePolicies performs a GET /api/v1/media/admin/upload-purposes (the `ListPurposePolicies` operationId) request.
+//
+// Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values.
+func (c *Client) ListPurposePolicies(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPurposePoliciesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetPurposePolicyWithBody performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+func (c *Client) SetPurposePolicyWithBody(ctx context.Context, purpose string, params *SetPurposePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetPurposePolicyRequestWithBody(c.Server, purpose, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetPurposePolicy performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+func (c *Client) SetPurposePolicy(ctx context.Context, purpose string, params *SetPurposePolicyParams, body SetPurposePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetPurposePolicyRequest(c.Server, purpose, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1860,6 +1958,93 @@ func NewSetOperationalPolicyRequestWithBody(server string, params *SetOperationa
 	}
 
 	operationPath := fmt.Sprintf("/api/v1/media/admin/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewListPurposePoliciesRequest constructs an http.Request for the ListPurposePolicies method
+func NewListPurposePoliciesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/admin/upload-purposes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetPurposePolicyRequest calls the generic SetPurposePolicy builder with application/json body
+func NewSetPurposePolicyRequest(server string, purpose string, params *SetPurposePolicyParams, body SetPurposePolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetPurposePolicyRequestWithBody(server, purpose, params, "application/json", bodyReader)
+}
+
+// NewSetPurposePolicyRequestWithBody constructs an http.Request for the SetPurposePolicy method, with any body, and a specified content type
+func NewSetPurposePolicyRequestWithBody(server string, purpose string, params *SetPurposePolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "purpose", purpose, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/admin/upload-purposes/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -3396,6 +3581,27 @@ type ClientWithResponsesInterface interface {
 	// Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.
 	SetOperationalPolicyWithResponse(ctx context.Context, params *SetOperationalPolicyParams, body SetOperationalPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOperationalPolicyResponse, error)
 
+	// ListPurposePoliciesWithResponse performs a GET /api/v1/media/admin/upload-purposes (the `ListPurposePolicies` operationId) request.
+	//
+	// Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListPurposePoliciesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPurposePoliciesResponse, error)
+
+	// SetPurposePolicyWithBodyWithResponse performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetPurposePolicyWithBodyWithResponse(ctx context.Context, purpose string, params *SetPurposePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetPurposePolicyResponse, error)
+
+	// SetPurposePolicyWithResponse performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+	SetPurposePolicyWithResponse(ctx context.Context, purpose string, params *SetPurposePolicyParams, body SetPurposePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetPurposePolicyResponse, error)
+
 	// DownloadArchiveWithBodyWithResponse performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -3927,6 +4133,172 @@ func (r SetOperationalPolicyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SetOperationalPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListPurposePoliciesResponse503Headers the declared response headers of an HTTP 503 response for ListPurposePolicies
+type ListPurposePoliciesResponse503Headers struct {
+	RetryAfter *string
+}
+
+type ListPurposePoliciesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PurposePolicyViewList
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ListPurposePoliciesResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPurposePoliciesResponse) GetJSON200() *PurposePolicyViewList {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListPurposePoliciesResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListPurposePoliciesResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListPurposePoliciesResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListPurposePoliciesResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPurposePoliciesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPurposePoliciesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPurposePoliciesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPurposePoliciesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SetPurposePolicyResponse503Headers the declared response headers of an HTTP 503 response for SetPurposePolicy
+type SetPurposePolicyResponse503Headers struct {
+	RetryAfter *string
+}
+
+type SetPurposePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PurposePolicyView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *SetPurposePolicyResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON200() *PurposePolicyView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON413() *SanitizedFailure {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SetPurposePolicyResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SetPurposePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetPurposePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetPurposePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetPurposePolicyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7044,6 +7416,45 @@ func (c *ClientWithResponses) SetOperationalPolicyWithResponse(ctx context.Conte
 	return ParseSetOperationalPolicyResponse(rsp)
 }
 
+// ListPurposePoliciesWithResponse performs a GET /api/v1/media/admin/upload-purposes (the `ListPurposePolicies` operationId) request.
+//
+// Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListPurposePoliciesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPurposePoliciesResponse, error) {
+	rsp, err := c.ListPurposePolicies(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPurposePoliciesResponse(rsp)
+}
+
+// SetPurposePolicyWithBodyWithResponse performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetPurposePolicyWithBodyWithResponse(ctx context.Context, purpose string, params *SetPurposePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetPurposePolicyResponse, error) {
+	rsp, err := c.SetPurposePolicyWithBody(ctx, purpose, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetPurposePolicyResponse(rsp)
+}
+
+// SetPurposePolicyWithResponse performs a PUT /api/v1/media/admin/upload-purposes/{purpose} (the `SetPurposePolicy` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.
+func (c *ClientWithResponses) SetPurposePolicyWithResponse(ctx context.Context, purpose string, params *SetPurposePolicyParams, body SetPurposePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetPurposePolicyResponse, error) {
+	rsp, err := c.SetPurposePolicy(ctx, purpose, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetPurposePolicyResponse(rsp)
+}
+
 // DownloadArchiveWithBodyWithResponse performs a POST /api/v1/media/archives/content (the `DownloadArchive` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -7747,6 +8158,154 @@ func ParseSetOperationalPolicyResponse(rsp *http.Response) (*SetOperationalPolic
 	switch {
 	case rsp.StatusCode == 503:
 		var headers SetOperationalPolicyResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListPurposePoliciesResponse parses an HTTP response from a ListPurposePoliciesWithResponse call
+func ParseListPurposePoliciesResponse(rsp *http.Response) (*ListPurposePoliciesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPurposePoliciesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PurposePolicyViewList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers ListPurposePoliciesResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSetPurposePolicyResponse parses an HTTP response from a SetPurposePolicyWithResponse call
+func ParseSetPurposePolicyResponse(rsp *http.Response) (*SetPurposePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetPurposePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PurposePolicyView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers SetPurposePolicyResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
@@ -10601,6 +11160,12 @@ type ServerInterface interface {
 	// (PUT /api/v1/media/admin/policy)
 	SetOperationalPolicy(w http.ResponseWriter, r *http.Request, params SetOperationalPolicyParams)
 
+	// (GET /api/v1/media/admin/upload-purposes)
+	ListPurposePolicies(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/v1/media/admin/upload-purposes/{purpose})
+	SetPurposePolicy(w http.ResponseWriter, r *http.Request, purpose string, params SetPurposePolicyParams)
+
 	// (POST /api/v1/media/archives/content)
 	DownloadArchive(w http.ResponseWriter, r *http.Request)
 
@@ -10801,6 +11366,74 @@ func (siw *ServerInterfaceWrapper) SetOperationalPolicy(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetOperationalPolicy(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPurposePolicies operation middleware
+func (siw *ServerInterfaceWrapper) ListPurposePolicies(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPurposePolicies(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPurposePolicy operation middleware
+func (siw *ServerInterfaceWrapper) SetPurposePolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "purpose" -------------
+	var purpose string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "purpose", r.PathValue("purpose"), &purpose, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "purpose", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetPurposePolicyParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPurposePolicy(w, r, purpose, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12152,6 +12785,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/media/admin/lifecycle-policy", wrapper.SetLifecyclePolicy)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/admin/policy", wrapper.GetOperationalPolicy)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/media/admin/policy", wrapper.SetOperationalPolicy)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/admin/upload-purposes", wrapper.ListPurposePolicies)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/media/admin/upload-purposes/{purpose}", wrapper.SetPurposePolicy)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/archives/content", wrapper.DownloadArchive)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/archives/manifest", wrapper.ArchiveManifest)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/files", wrapper.ListFiles)
