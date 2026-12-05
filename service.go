@@ -249,7 +249,8 @@ func (s *Service) schedule(tx Transaction, id string, reset bool) error {
 	if j.State == "running" {
 		return nil
 	}
-	if !reset && (j.State == "blocked" || (j.State == "pending" && j.Attempts > 0)) {
+	// Passive scans keep the original queue position and retry deadline.
+	if !reset && (j.State == "blocked" || j.State == "pending") {
 		return nil
 	}
 	j.VersionID = id

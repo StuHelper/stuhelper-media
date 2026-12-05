@@ -112,3 +112,39 @@ func TestRetentionFailureDoesNotDelayOtherExpiredVersions(t *testing.T) {
 		t.Fatalf("recovered retention lookup did not expire the first version: %s", recovered.State)
 	}
 }
+
+func TestSweepPreservesQueuedJobAvailability(t *testing.T) {
+	h := newFixture(t)
+	earlier := h.newUpload(t, "first-job", []byte("first synthetic file"))
+	h.clock.Add(3 * time.Second)
+	later := h.newUpload(t, "second-job", []byte("second synthetic file"))
+
+	queued := func(versionID string) media.Job {
+		t.Helper()
+		var job media.Job
+		must(t, h.repo.Transaction(h.ctx, func(tx media.Transaction) error {
+			var err error
+			job, err = tx.Job(versionID)
+			return err
+		}))
+		if job.State != "pending" || job.Attempts != 0 {
+			t.Fatalf("fixture must have a runnable task without previous errors: state=%s attempts=%d", job.State, job.Attempts)
+		}
+		return job
+	}
+
+	first := queued(earlier.ID)
+	second := queued(later.ID)
+	if !first.AvailableAt.Before(second.AvailableAt) {
+		t.Fatal("fixture did not queue the first job before the second")
+	}
+	h.clock.Add(3 * time.Second)
+	_, err := h.s.Sweep(h.ctx, 100, "")
+	must(t, err)
+	if got := queued(earlier.ID).AvailableAt; !got.Equal(first.AvailableAt) {
+		t.Fatalf("sweep moved an already queued job from %v to %v", first.AvailableAt, got)
+	}
+	if got := queued(later.ID).AvailableAt; !got.Equal(second.AvailableAt) {
+		t.Fatalf("sweep moved the later job from %v to %v", second.AvailableAt, got)
+	}
+}
