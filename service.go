@@ -386,12 +386,17 @@ func (s *Service) CreateUpload(ctx context.Context, p Principal, key string, r U
 		if f.NextVersion >= policy.MaxVersions {
 			return nil, withLimit(ErrVersionLimit, int64(policy.MaxVersions))
 		}
+		lifecycle, e := s.readLifecyclePolicy(tx)
+		if e != nil {
+			return nil, e
+		}
 		f.NextVersion++
 		f.Revision++
 		if e = tx.SaveFile(f); e != nil {
 			return nil, e
 		}
-		v := Version{Shared: true, ID: versionID, FileID: f.ID, Number: f.NextVersion, Revision: 1, UploadID: newID(), Filename: r.Filename, ContentType: r.ContentType, Size: r.Size, SHA256: r.SHA256, State: "created", ExpiresAt: s.now().Add(s.cfg.UploadTTL), RetainUntil: s.now().Add(s.cfg.UnreferencedTTL), Profile: profile, References: []Reference{}}
+		v := Version{Shared: true, ID: versionID, FileID: f.ID, Number: f.NextVersion, Revision: 1, UploadID: newID(), Filename: r.Filename, ContentType: r.ContentType, Size: r.Size, SHA256: r.SHA256, State: "created", Profile: profile, References: []Reference{}}
+		s.setInitialDeadlines(&v, lifecycle)
 		created = true
 		if candidate.ID != "" {
 			sourceFile, source, e := s.load(tx, candidate.ID)
@@ -485,10 +490,7 @@ func (s *Service) normalizeVersionProgress(v Version) Version {
 	return v
 }
 func (s *Service) ListProfiles(ctx context.Context, p Principal) (ProfileCatalog, error) {
-	out := ProfileCatalog{
-		Profiles:         []ProfileSummary{},
-		UploadTTLSeconds: int64(s.cfg.UploadTTL / time.Second),
-	}
+	out := ProfileCatalog{Profiles: []ProfileSummary{}}
 	if !p.Valid() {
 		return out, ErrDenied
 	}
@@ -497,12 +499,23 @@ func (s *Service) ListProfiles(ctx context.Context, p Principal) (ProfileCatalog
 		return ProfileCatalog{}, err
 	}
 	defer done()
-	policy, err := s.currentOperationalPolicy(ctx)
+	err = s.repo.Transaction(ctx, func(tx Transaction) error {
+		limits, err := s.readOperationalPolicy(tx)
+		if err != nil {
+			return err
+		}
+		lifecycle, err := s.readLifecyclePolicy(tx)
+		if err != nil {
+			return err
+		}
+		out.UploadTTLSeconds = int64(lifecycle.UploadTTLSeconds)
+		out.MaxArchiveFiles = limits.MaxArchiveFiles
+		out.MaxArchiveBytes = limits.MaxArchiveBytes
+		return nil
+	})
 	if err != nil {
 		return ProfileCatalog{}, err
 	}
-	out.MaxArchiveFiles = policy.MaxArchiveFiles
-	out.MaxArchiveBytes = policy.MaxArchiveBytes
 	names := make([]string, 0, len(s.cfg.Profiles))
 	for name := range s.cfg.Profiles {
 		names = append(names, name)
@@ -648,7 +661,11 @@ func (s *Service) extendPendingRetention(v *Version) {
 	if v.HandleRetainLimit.IsZero() {
 		return
 	}
-	until := s.now().Add(s.cfg.PendingApprovalTTL)
+	pendingTTL := s.cfg.PendingApprovalTTL
+	if v.PendingApprovalTTLSeconds > 0 {
+		pendingTTL = time.Duration(v.PendingApprovalTTLSeconds) * time.Second
+	}
+	until := s.now().Add(pendingTTL)
 	if until.After(v.HandleRetainLimit) {
 		until = v.HandleRetainLimit
 	}

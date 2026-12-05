@@ -445,6 +445,21 @@ type JobTotals struct {
 	Running                 int64      `json:"running"`
 }
 
+// LifecyclePolicy defines model for LifecyclePolicy.
+type LifecyclePolicy struct {
+	// PendingApprovalTtlSeconds Lifetime snapshotted for each new version, applied when a version is bound for review and capped at the original storage handle deadline.
+	PendingApprovalTtlSeconds int `json:"pending_approval_ttl_seconds"`
+
+	// Revision Current revision. A write increments this value.
+	Revision int64 `json:"revision"`
+
+	// UnreferencedTtlSeconds Initial unreferenced lifetime for a new version, in seconds.
+	UnreferencedTtlSeconds int `json:"unreferenced_ttl_seconds"`
+
+	// UploadTtlSeconds New upload lifetime in seconds.
+	UploadTtlSeconds int `json:"upload_ttl_seconds"`
+}
+
 // OperationalLimits defines model for OperationalLimits.
 type OperationalLimits struct {
 	// MaxArchiveBytes Total uncompressed bytes per newly admitted ZIP.
@@ -702,6 +717,11 @@ type RetryableFailure = Problem
 // SanitizedFailure defines model for SanitizedFailure.
 type SanitizedFailure = Problem
 
+// SetLifecyclePolicyParams defines parameters for SetLifecyclePolicy.
+type SetLifecyclePolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // SetOperationalPolicyParams defines parameters for SetOperationalPolicy.
 type SetOperationalPolicyParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -816,6 +836,9 @@ type RejectVersionParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// SetLifecyclePolicyJSONRequestBody defines body for SetLifecyclePolicy for application/json ContentType.
+type SetLifecyclePolicyJSONRequestBody = LifecyclePolicy
+
 // SetOperationalPolicyJSONRequestBody defines body for SetOperationalPolicy for application/json ContentType.
 type SetOperationalPolicyJSONRequestBody = OperationalPolicy
 
@@ -920,6 +943,23 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetLifecyclePolicy performs a GET /api/v1/media/admin/lifecycle-policy (the `GetLifecyclePolicy` operationId) request.
+	//
+	// Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope.
+	GetLifecyclePolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetLifecyclePolicyWithBody performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+	SetLifecyclePolicyWithBody(ctx context.Context, params *SetLifecyclePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetLifecyclePolicy performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+	SetLifecyclePolicy(ctx context.Context, params *SetLifecyclePolicyParams, body SetLifecyclePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetOperationalPolicy performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
 	//
 	// Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
@@ -1006,7 +1046,7 @@ type ClientInterface interface {
 
 	// ListProfiles performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 	//
-	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
+	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies.
 	ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetUploadIntake performs a GET /api/v1/media/profiles/{purpose}/intake (the `GetUploadIntake` operationId) request.
@@ -1086,6 +1126,53 @@ type ClientInterface interface {
 	//
 	// Requires current media.versions.review authorization before the first byte. Returns verified content as an attachment.
 	DownloadReviewContent(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetLifecyclePolicy performs a GET /api/v1/media/admin/lifecycle-policy (the `GetLifecyclePolicy` operationId) request.
+//
+// Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope.
+func (c *Client) GetLifecyclePolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLifecyclePolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetLifecyclePolicyWithBody performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+func (c *Client) SetLifecyclePolicyWithBody(ctx context.Context, params *SetLifecyclePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetLifecyclePolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetLifecyclePolicy performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+func (c *Client) SetLifecyclePolicy(ctx context.Context, params *SetLifecyclePolicyParams, body SetLifecyclePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetLifecyclePolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // GetOperationalPolicy performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
@@ -1354,7 +1441,7 @@ func (c *Client) PruneHistory(ctx context.Context, body PruneHistoryJSONRequestB
 
 // ListProfiles performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 //
-// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
+// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies.
 func (c *Client) ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListProfilesRequest(c.Server)
 	if err != nil {
@@ -1643,6 +1730,86 @@ func (c *Client) DownloadReviewContent(ctx context.Context, id string, reqEditor
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewGetLifecyclePolicyRequest constructs an http.Request for the GetLifecyclePolicy method
+func NewGetLifecyclePolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/admin/lifecycle-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetLifecyclePolicyRequest calls the generic SetLifecyclePolicy builder with application/json body
+func NewSetLifecyclePolicyRequest(server string, params *SetLifecyclePolicyParams, body SetLifecyclePolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetLifecyclePolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewSetLifecyclePolicyRequestWithBody constructs an http.Request for the SetLifecyclePolicy method, with any body, and a specified content type
+func NewSetLifecyclePolicyRequestWithBody(server string, params *SetLifecyclePolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/media/admin/lifecycle-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
 }
 
 // NewGetOperationalPolicyRequest constructs an http.Request for the GetOperationalPolicy method
@@ -3187,6 +3354,27 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// GetLifecyclePolicyWithResponse performs a GET /api/v1/media/admin/lifecycle-policy (the `GetLifecyclePolicy` operationId) request.
+	//
+	// Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetLifecyclePolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLifecyclePolicyResponse, error)
+
+	// SetLifecyclePolicyWithBodyWithResponse performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetLifecyclePolicyWithBodyWithResponse(ctx context.Context, params *SetLifecyclePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetLifecyclePolicyResponse, error)
+
+	// SetLifecyclePolicyWithResponse performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+	SetLifecyclePolicyWithResponse(ctx context.Context, params *SetLifecyclePolicyParams, body SetLifecyclePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetLifecyclePolicyResponse, error)
+
 	// GetOperationalPolicyWithResponse performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
 	//
 	// Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
@@ -3295,7 +3483,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListProfilesWithResponse performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 	//
-	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
+	// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error)
@@ -3411,6 +3599,172 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DownloadReviewContentWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DownloadReviewContentResponse, error)
+}
+
+// GetLifecyclePolicyResponse503Headers the declared response headers of an HTTP 503 response for GetLifecyclePolicy
+type GetLifecyclePolicyResponse503Headers struct {
+	RetryAfter *string
+}
+
+type GetLifecyclePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LifecyclePolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *GetLifecyclePolicyResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetLifecyclePolicyResponse) GetJSON200() *LifecyclePolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetLifecyclePolicyResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetLifecyclePolicyResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetLifecyclePolicyResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetLifecyclePolicyResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLifecyclePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLifecyclePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLifecyclePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLifecyclePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SetLifecyclePolicyResponse503Headers the declared response headers of an HTTP 503 response for SetLifecyclePolicy
+type SetLifecyclePolicyResponse503Headers struct {
+	RetryAfter *string
+}
+
+type SetLifecyclePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LifecyclePolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *SanitizedFailure
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *SanitizedFailure
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *SanitizedFailure
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SanitizedFailure
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *SanitizedFailure
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RetryableFailure
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *SetLifecyclePolicyResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON200() *LifecyclePolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON400() *SanitizedFailure {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON401() *SanitizedFailure {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON403() *SanitizedFailure {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON409() *SanitizedFailure {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON413() *SanitizedFailure {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SetLifecyclePolicyResponse) GetJSON503() *RetryableFailure {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SetLifecyclePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetLifecyclePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetLifecyclePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetLifecyclePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 // GetOperationalPolicyResponse503Headers the declared response headers of an HTTP 503 response for GetOperationalPolicy
@@ -6612,6 +6966,45 @@ func (r DownloadReviewContentResponse) ContentType() string {
 	return ""
 }
 
+// GetLifecyclePolicyWithResponse performs a GET /api/v1/media/admin/lifecycle-policy (the `GetLifecyclePolicy` operationId) request.
+//
+// Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetLifecyclePolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLifecyclePolicyResponse, error) {
+	rsp, err := c.GetLifecyclePolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLifecyclePolicyResponse(rsp)
+}
+
+// SetLifecyclePolicyWithBodyWithResponse performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetLifecyclePolicyWithBodyWithResponse(ctx context.Context, params *SetLifecyclePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetLifecyclePolicyResponse, error) {
+	rsp, err := c.SetLifecyclePolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetLifecyclePolicyResponse(rsp)
+}
+
+// SetLifecyclePolicyWithResponse performs a PUT /api/v1/media/admin/lifecycle-policy (the `SetLifecyclePolicy` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.
+func (c *ClientWithResponses) SetLifecyclePolicyWithResponse(ctx context.Context, params *SetLifecyclePolicyParams, body SetLifecyclePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetLifecyclePolicyResponse, error) {
+	rsp, err := c.SetLifecyclePolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetLifecyclePolicyResponse(rsp)
+}
+
 // GetOperationalPolicyWithResponse performs a GET /api/v1/media/admin/policy (the `GetOperationalPolicy` operationId) request.
 //
 // Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.
@@ -6828,7 +7221,7 @@ func (c *ClientWithResponses) PruneHistoryWithResponse(ctx context.Context, body
 
 // ListProfilesWithResponse performs a GET /api/v1/media/profiles (the `ListProfiles` operationId) request.
 //
-// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.
+// Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error) {
@@ -7069,6 +7462,154 @@ func (c *ClientWithResponses) DownloadReviewContentWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseDownloadReviewContentResponse(rsp)
+}
+
+// ParseGetLifecyclePolicyResponse parses an HTTP response from a GetLifecyclePolicyWithResponse call
+func ParseGetLifecyclePolicyResponse(rsp *http.Response) (*GetLifecyclePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLifecyclePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LifecyclePolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers GetLifecyclePolicyResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSetLifecyclePolicyResponse parses an HTTP response from a SetLifecyclePolicyWithResponse call
+func ParseSetLifecyclePolicyResponse(rsp *http.Response) (*SetLifecyclePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetLifecyclePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LifecyclePolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest SanitizedFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RetryableFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers SetLifecyclePolicyResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
 }
 
 // ParseGetOperationalPolicyResponse parses an HTTP response from a GetOperationalPolicyWithResponse call
@@ -10048,6 +10589,12 @@ func ParseDownloadReviewContentResponse(rsp *http.Response) (*DownloadReviewCont
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /api/v1/media/admin/lifecycle-policy)
+	GetLifecyclePolicy(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/v1/media/admin/lifecycle-policy)
+	SetLifecyclePolicy(w http.ResponseWriter, r *http.Request, params SetLifecyclePolicyParams)
+
 	// (GET /api/v1/media/admin/policy)
 	GetOperationalPolicy(w http.ResponseWriter, r *http.Request)
 
@@ -10144,6 +10691,65 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetLifecyclePolicy operation middleware
+func (siw *ServerInterfaceWrapper) GetLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLifecyclePolicy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetLifecyclePolicy operation middleware
+func (siw *ServerInterfaceWrapper) SetLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetLifecyclePolicyParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetLifecyclePolicy(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetOperationalPolicy operation middleware
 func (siw *ServerInterfaceWrapper) GetOperationalPolicy(w http.ResponseWriter, r *http.Request) {
@@ -11542,6 +12148,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/admin/lifecycle-policy", wrapper.GetLifecyclePolicy)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/media/admin/lifecycle-policy", wrapper.SetLifecyclePolicy)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/media/admin/policy", wrapper.GetOperationalPolicy)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/media/admin/policy", wrapper.SetOperationalPolicy)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/media/archives/content", wrapper.DownloadArchive)

@@ -22,6 +22,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/admin/lifecycle-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope. */
+        get: operations["GetLifecyclePolicy"];
+        /** @description Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope. */
+        put: operations["SetLifecyclePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/profiles": {
         parameters: {
             query?: never;
@@ -29,7 +47,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy. */
+        /** @description Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies. */
         get: operations["ListProfiles"];
         put?: never;
         post?: never;
@@ -671,6 +689,19 @@ export interface components {
             policy: components["schemas"]["OperationalPolicy"];
             limits: components["schemas"]["OperationalLimits"];
         };
+        LifecyclePolicy: {
+            /**
+             * Format: int64
+             * @description Current revision. A write increments this value.
+             */
+            revision: number;
+            /** @description New upload lifetime in seconds. */
+            upload_ttl_seconds: number;
+            /** @description Initial unreferenced lifetime for a new version, in seconds. */
+            unreferenced_ttl_seconds: number;
+            /** @description Lifetime snapshotted for each new version, applied when a version is bound for review and capped at the original storage handle deadline. */
+            pending_approval_ttl_seconds: number;
+        };
         UploadIntake: {
             /** @enum {string} */
             mode: "bhpan" | "mixed" | "cos_only" | "paused";
@@ -783,6 +814,62 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            413: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
+        };
+    };
+    GetLifecyclePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current lifecycle policy for future versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifecyclePolicy"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
+        };
+    };
+    SetLifecyclePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LifecyclePolicy"];
+            };
+        };
+        responses: {
+            /** @description Current lifecycle policy for future versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifecyclePolicy"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
+            409: components["responses"]["SanitizedFailure"];
             413: components["responses"]["SanitizedFailure"];
             503: components["responses"]["RetryableFailure"];
         };

@@ -205,21 +205,22 @@ type Version struct {
 	ErrorCode       string    `json:"error_code"`
 	RejectionReason string    `json:"rejection_reason,omitempty"`
 	// Persistence uses Record so internal locations never enter public JSON.
-	ObjectID               string                 `json:"-"`
-	HandleRetainLimit      time.Time              `json:"-"`
-	ObjectIssued           bool                   `json:"-"`
-	TypeValidated          bool                   `json:"-"`
-	AvatarScreeningOutcome AvatarScreeningOutcome `json:"-"`
-	UploadKey              string                 `json:"-"`
-	UploadGeneration       int64                  `json:"-"`
-	UploadUntil            time.Time              `json:"-"`
-	ChunkKey               string                 `json:"-"`
-	ChunkOffset            int64                  `json:"-"`
-	ChunkSize              int64                  `json:"-"`
-	ChunkSHA256            string                 `json:"-"`
-	ChunkIngestPending     bool                   `json:"-"`
-	Profile                Profile                `json:"-"`
-	References             []Reference            `json:"-"`
+	ObjectID                  string                 `json:"-"`
+	HandleRetainLimit         time.Time              `json:"-"`
+	PendingApprovalTTLSeconds int                    `json:"-"`
+	ObjectIssued              bool                   `json:"-"`
+	TypeValidated             bool                   `json:"-"`
+	AvatarScreeningOutcome    AvatarScreeningOutcome `json:"-"`
+	UploadKey                 string                 `json:"-"`
+	UploadGeneration          int64                  `json:"-"`
+	UploadUntil               time.Time              `json:"-"`
+	ChunkKey                  string                 `json:"-"`
+	ChunkOffset               int64                  `json:"-"`
+	ChunkSize                 int64                  `json:"-"`
+	ChunkSHA256               string                 `json:"-"`
+	ChunkIngestPending        bool                   `json:"-"`
+	Profile                   Profile                `json:"-"`
+	References                []Reference            `json:"-"`
 }
 type Reference struct {
 	ID         string `json:"id"`
@@ -408,6 +409,8 @@ type ReferenceSnapshot struct {
 	Reference Reference
 }
 type Transaction interface {
+	ReadLifecyclePolicy() (LifecyclePolicy, error)
+	SaveLifecyclePolicy(LifecyclePolicy) error
 	ReadOperationalPolicy() (OperationalPolicy, error)
 	SaveOperationalPolicy(OperationalPolicy) error
 	ReadVersion(id string, byUpload bool) (File, Version, error)

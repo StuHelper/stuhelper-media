@@ -208,6 +208,29 @@ func (h *handler) AppendUploadContent(w http.ResponseWriter, r *http.Request, id
 	out, e := h.s.AppendUpload(r.Context(), principalOf(r), id, params.IdempotencyKey, params.UploadOffset, r.Body)
 	h.respond(w, r, out, e)
 }
+func (h *handler) GetLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
+	if len(r.URL.Query()) != 0 {
+		h.respond(w, r, nil, media.ErrInput)
+		return
+	}
+	out, err := h.s.GetLifecyclePolicy(r.Context(), principalOf(r))
+	h.respond(w, r, out, err)
+}
+
+func (h *handler) SetLifecyclePolicy(w http.ResponseWriter, r *http.Request, params sdk.SetLifecyclePolicyParams) {
+	var in struct {
+		Revision *int64 `json:"revision"`
+		media.LifecyclePolicy
+	}
+	if err := decode(r, &in); err != nil || in.Revision == nil || len(r.URL.Query()) != 0 {
+		h.respond(w, r, nil, media.ErrInput)
+		return
+	}
+	in.LifecyclePolicy.Revision = *in.Revision
+	out, err := h.s.SetLifecyclePolicy(r.Context(), principalOf(r), params.IdempotencyKey, in.LifecyclePolicy)
+	h.respond(w, r, out, err)
+}
+
 func (h *handler) GetOperationalPolicy(w http.ResponseWriter, r *http.Request) {
 	if len(r.URL.Query()) != 0 {
 		h.respond(w, r, nil, media.ErrInput)
