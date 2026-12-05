@@ -35,28 +35,30 @@ type versionRecord struct {
 	ReuseSource string `json:"reuse_source,omitempty"`
 	ReuseObject string `json:"reuse_object,omitempty"`
 	media.Version
-	ObjectID               string                       `json:"object_id"`
-	HandleRetainLimit      time.Time                    `json:"handle_retain_limit,omitzero"`
-	ObjectIssued           bool                         `json:"object_issued"`
-	TypeValidated          bool                         `json:"type_validated"`
-	AvatarScreeningOutcome media.AvatarScreeningOutcome `json:"avatar_screening_outcome,omitempty"`
-	UploadKey              string                       `json:"upload_key,omitempty"`
-	UploadGeneration       int64                        `json:"upload_generation"`
-	UploadUntil            time.Time                    `json:"upload_until"`
-	ChunkKey               string                       `json:"chunk_key,omitempty"`
-	ChunkOffset            int64                        `json:"chunk_offset,omitempty"`
-	ChunkSize              int64                        `json:"chunk_size,omitempty"`
-	ChunkSHA256            string                       `json:"chunk_sha256,omitempty"`
-	ChunkIngestPending     bool                         `json:"chunk_ingest_pending,omitempty"`
-	Profile                media.Profile                `json:"profile"`
-	References             []media.Reference            `json:"references"`
+	ObjectID                  string                       `json:"object_id"`
+	HandleRetainLimit         time.Time                    `json:"handle_retain_limit,omitzero"`
+	PendingApprovalTTLSeconds int                          `json:"pending_approval_ttl_seconds,omitempty"`
+	ObjectIssued              bool                         `json:"object_issued"`
+	TypeValidated             bool                         `json:"type_validated"`
+	AvatarScreeningOutcome    media.AvatarScreeningOutcome `json:"avatar_screening_outcome,omitempty"`
+	UploadKey                 string                       `json:"upload_key,omitempty"`
+	UploadGeneration          int64                        `json:"upload_generation"`
+	UploadUntil               time.Time                    `json:"upload_until"`
+	ChunkKey                  string                       `json:"chunk_key,omitempty"`
+	ChunkOffset               int64                        `json:"chunk_offset,omitempty"`
+	ChunkSize                 int64                        `json:"chunk_size,omitempty"`
+	ChunkSHA256               string                       `json:"chunk_sha256,omitempty"`
+	ChunkIngestPending        bool                         `json:"chunk_ingest_pending,omitempty"`
+	Profile                   media.Profile                `json:"profile"`
+	References                []media.Reference            `json:"references"`
 }
 
 func record(v media.Version) versionRecord {
 	return versionRecord{
 		Version: v, Prepared: v.Prepared, Shared: v.Shared, ReuseSource: v.ReuseSource, ReuseObject: v.ReuseObject,
 		ObjectID: v.ObjectID, HandleRetainLimit: v.HandleRetainLimit, ObjectIssued: v.ObjectIssued, TypeValidated: v.TypeValidated, AvatarScreeningOutcome: v.AvatarScreeningOutcome,
-		UploadKey: v.UploadKey, UploadGeneration: v.UploadGeneration, UploadUntil: v.UploadUntil,
+		PendingApprovalTTLSeconds: v.PendingApprovalTTLSeconds,
+		UploadKey:                 v.UploadKey, UploadGeneration: v.UploadGeneration, UploadUntil: v.UploadUntil,
 		ChunkKey: v.ChunkKey, ChunkOffset: v.ChunkOffset, ChunkSize: v.ChunkSize, ChunkSHA256: v.ChunkSHA256,
 		ChunkIngestPending: v.ChunkIngestPending, Profile: v.Profile, References: v.References,
 	}
@@ -69,6 +71,7 @@ func (r versionRecord) value() media.Version {
 	v.ReuseObject = r.ReuseObject
 	v.ObjectID = r.ObjectID
 	v.HandleRetainLimit = r.HandleRetainLimit
+	v.PendingApprovalTTLSeconds = r.PendingApprovalTTLSeconds
 	v.ObjectIssued = r.ObjectIssued
 	v.TypeValidated = r.TypeValidated
 	v.AvatarScreeningOutcome = r.AvatarScreeningOutcome
@@ -326,6 +329,14 @@ func (t *transaction) Counts(p media.Principal) (files, open int, err error) {
 	err = t.tx.QueryRowContext(t.ctx, `SELECT (SELECT count(*) FROM media.files WHERE owner_key=$1 AND NOT(data @> '{"retired":true}')),(SELECT count(*) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE f.owner_key=$1 AND (v.state IN ('created','uploading') OR (v.state='verifying' AND COALESCE(v.data->>'avatar_screening_outcome','')<>'pending')))`, owner(p)).Scan(&files, &open)
 	return files, open, safe(err)
 }
+func (t *transaction) ReadLifecyclePolicy() (media.LifecyclePolicy, error) {
+	return read[media.LifecyclePolicy](t, `SELECT data FROM media.lifecycle_policy_revisions ORDER BY revision DESC LIMIT 1`)
+}
+
+func (t *transaction) SaveLifecyclePolicy(policy media.LifecyclePolicy) error {
+	return t.save(`INSERT INTO media.lifecycle_policy_revisions(revision,data) VALUES($1,$2)`, policy, policy.Revision)
+}
+
 func (t *transaction) ReadOperationalPolicy() (media.OperationalPolicy, error) {
 	return read[media.OperationalPolicy](t, `SELECT data FROM media.operational_policy_revisions ORDER BY revision DESC LIMIT 1`)
 }
@@ -485,7 +496,7 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 	if e != nil || super || createDB || createRole || ownerSchema || storageAccess {
 		return media.ErrDenied
 	}
-	for _, table := range []string{"media.audit", "media.operational_policy_revisions"} {
+	for _, table := range []string{"media.audit", "media.operational_policy_revisions", "media.lifecycle_policy_revisions"} {
 		var read, append, change bool
 		e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege($1,'SELECT'),has_table_privilege($1,'INSERT'),has_table_privilege($1,'UPDATE,DELETE,TRUNCATE')`, table).Scan(&read, &append, &change)
 		if e != nil || !read || !append || change {

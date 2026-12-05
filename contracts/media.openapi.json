@@ -104,10 +104,96 @@
         }
       }
     },
+    "/api/v1/media/admin/lifecycle-policy": {
+      "get": {
+        "operationId": "GetLifecyclePolicy",
+        "description": "Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope.",
+        "responses": {
+          "200": {
+            "description": "Current lifecycle policy for future versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      },
+      "put": {
+        "operationId": "SetLifecyclePolicy",
+        "description": "Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecyclePolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current lifecycle policy for future versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
     "/api/v1/media/profiles": {
       "get": {
         "operationId": "ListProfiles",
-        "description": "Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits reflect the current Media policy.",
+        "description": "Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies.",
         "responses": {
           "200": {
             "description": "Authorized upload purposes and package limits for the current user without internal storage classifications.",
@@ -3600,6 +3686,43 @@
             "$ref": "#/components/schemas/OperationalLimits"
           }
         }
+      },
+      "LifecyclePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Current revision. A write increments this value."
+          },
+          "upload_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "New upload lifetime in seconds."
+          },
+          "unreferenced_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Initial unreferenced lifetime for a new version, in seconds."
+          },
+          "pending_approval_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Lifetime snapshotted for each new version, applied when a version is bound for review and capped at the original storage handle deadline."
+          }
+        },
+        "required": [
+          "revision",
+          "upload_ttl_seconds",
+          "unreferenced_ttl_seconds",
+          "pending_approval_ttl_seconds"
+        ]
       },
       "UploadIntake": {
         "type": "object",

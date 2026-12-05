@@ -123,6 +123,10 @@
       "operational_policy_test.go#TestOperationalArchivePolicyPreservesAcceptedPackages",
       "operational_policy_test.go#TestHTTPOperationalPolicyRequiresRevisionAndRejectsReason"
     ],
+    "MEDIA-LIFECYCLE-01": [
+      "lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions",
+      "lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits"
+    ],
     "RET-13": [
       "reuse_test.go#TestSharedHandleCleanupRetentionPreservesHeldVersionAndOtherHandle"
     ],
