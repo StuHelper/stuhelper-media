@@ -123,6 +123,9 @@
       "operational_policy_test.go#TestOperationalArchivePolicyPreservesAcceptedPackages",
       "operational_policy_test.go#TestHTTPOperationalPolicyRequiresRevisionAndRejectsReason"
     ],
+    "MEDIA-UPLOAD-PURPOSE-01": [
+      "purpose_policy_test.go#TestNonResourcePurposeLimitsOnlyApplyToNewUploads"
+    ],
     "MEDIA-LIFECYCLE-01": [
       "lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions",
       "lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits"

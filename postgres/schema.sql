@@ -66,6 +66,12 @@ FROM requeued
 ON CONFLICT(version_id) DO UPDATE
 SET state=EXCLUDED.state,available_at=EXCLUDED.available_at,lease_until=EXCLUDED.lease_until,
     data=EXCLUDED.data || jsonb_build_object('Generation',COALESCE((media.jobs.data->>'Generation')::bigint,0)+1);
+CREATE TABLE IF NOT EXISTS media.upload_purpose_policy_revisions (
+ purpose text NOT NULL,
+ revision bigint NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+ data jsonb NOT NULL,
+ PRIMARY KEY (purpose,revision)
+);
 CREATE TABLE IF NOT EXISTS media.lifecycle_policy_revisions (
  revision bigint PRIMARY KEY CHECK (revision BETWEEN 1 AND 9007199254740991),
  data jsonb NOT NULL CHECK (jsonb_typeof(data) = 'object' AND (data->>'revision')::bigint IS NOT DISTINCT FROM revision)

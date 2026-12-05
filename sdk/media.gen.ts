@@ -400,6 +400,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/admin/upload-purposes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values. */
+        get: operations["listPurposePolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/admin/upload-purposes/{purpose}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key. */
+        put: operations["setPurposePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -724,6 +758,27 @@ export interface components {
             items: components["schemas"]["PendingProfileAvatarReview"][];
             /** @description Continuation cursor. Omitted when there is no next page. */
             next_cursor?: string;
+        };
+        PurposeUploadLimits: {
+            allowed_types: string[];
+            /** Format: int64 */
+            max_size: number;
+        };
+        PurposePolicy: {
+            /** Format: int64 */
+            revision: number;
+            allowed_types: string[];
+            /** Format: int64 */
+            max_size: number;
+        };
+        PurposePolicyView: {
+            purpose: string;
+            module: string;
+            policy: components["schemas"]["PurposePolicy"];
+            limits: components["schemas"]["PurposeUploadLimits"];
+        };
+        PurposePolicyViewList: {
+            items: components["schemas"]["PurposePolicyView"][];
         };
     };
     responses: {
@@ -2461,6 +2516,72 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    listPurposePolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current policy and deployment ceilings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurposePolicyViewList"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
+        };
+    };
+    setPurposePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                purpose: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurposePolicy"];
+            };
+        };
+        responses: {
+            /** @description Current policy and revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurposePolicyView"];
+                };
+            };
+            400: components["responses"]["SanitizedFailure"];
+            401: components["responses"]["SanitizedFailure"];
+            403: components["responses"]["SanitizedFailure"];
+            /** @description Stale revision or idempotency key conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["SanitizedFailure"];
+            503: components["responses"]["RetryableFailure"];
         };
     };
 }
